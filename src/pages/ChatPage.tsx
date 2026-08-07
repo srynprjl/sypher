@@ -1,0 +1,436 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, ArrowDown, Hash, Loader2, RefreshCw, Users } from "lucide-react";
+import type { Message, ServerDetail, ServerInfo } from "../lib/types";
+import { getMessages, getServer, listServers, sendMessage, editMessage, deleteMessage, recordVisit } from "../lib/api";
+import { chatSocket, useSocketStatus } from "../lib/socket";
+import { useApp } from "../lib/store";
+import ServerRail from "../components/ServerRail";
+import ChannelSidebar from "../components/ChannelSidebar";
+import MessageItem from "../components/MessageItem";
+import MessageInput from "../components/MessageInput";
+import MemberList from "../components/MemberList";
+import TypingDots from "../components/TypingDots";
+import Modal from "../components/Modal";
+
+export default function ChatPage() {
+  const { name, setName, backendActive, isAdmin } = useApp();
+  const wsStatus = useSocketStatus();
+
+  const [servers, setServers] = useState<ServerInfo[]>([]);
+  const [serverDetail, setServerDetail] = useState<ServerDetail | null>(null);
+  const [activeServerId, setActiveServerId] = useState<number | null>(null);
+  const [activeChannelId, setActiveChannelId] = useState<number | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<{ id: number; display_name: string; content: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: number; content: string } | null>(null);
+  const [unread, setUnread] = useState<Map<number, number>>(new Map());
+  const [typingCount, setTypingCount] = useState(0);
+  const [presence, setPresence] = useState<{ names: string[]; count: number }>({ names: [], count: 0 });
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
+  const [draftName, setDraftName] = useState("");
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const lastTypingSent = useRef(0);
+  const joinedChannel = useRef<number | null>(null);
+
+  const activeServer = servers.find((s) => s.id === activeServerId) || null;
+
+  // first-visit welcome
+  useEffect(() => {
+    if (!name && !sessionStorage.getItem("nefonym_welcomed")) setWelcomeOpen(true);
+  }, [name]);
+
+  // load servers + react to admin changes
+  const loadServers = useCallback(async () => {
+    try {
+      const data = await listServers();
+      setServers(data);
+      setBootError(null);
+      setActiveServerId((cur) => cur ?? data[0]?.id ?? null);
+    } catch {
+      setBootError("Could not reach the backend.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadServers();
+    void recordVisit("/");
+  }, [loadServers]);
+
+  // server detail + default channel
+  useEffect(() => {
+    if (!activeServerId) {
+      setServerDetail(null);
+      setActiveChannelId(null);
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    void getServer(activeServerId)
+      .then((d) => {
+        if (cancelled) return;
+        setServerDetail(d);
+        setActiveChannelId((cur) => {
+          const still = d.channels.some((c) => c.id === cur);
+          return still ? cur : d.channels[0]?.id ?? null;
+        });
+      })
+      .catch(() => setBootError("Could not load server."));
+    return () => {
+      cancelled = true;
+    };
+  }, [activeServerId]);
+
+  // fetch messages when channel changes
+  useEffect(() => {
+    if (!activeChannelId) {
+      setMessages([]);
+      setHasMore(false);
+      return;
+    }
+    let cancelled = false;
+    setMessages([]);
+    setTypingCount(0);
+    void getMessages(activeChannelId)
+      .then((page) => {
+        if (cancelled) return;
+        setMessages(page.messages);
+        setHasMore(page.hasMore);
+        stickRef.current = true;
+      })
+      .catch(() => setBootError("Could not load messages."));
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChannelId]);
+
+  // ws join / leave
+  useEffect(() => {
+    if (!activeChannelId) return;
+    if (joinedChannel.current === activeChannelId) return;
+    joinedChannel.current = activeChannelId;
+    chatSocket.send("join", { channelId: activeChannelId, name: name || "Anon" });
+    setUnread((u) => {
+      if (!u.has(activeChannelId)) return u;
+      const next = new Map(u);
+      next.delete(activeChannelId);
+      return next;
+    });
+    return () => {
+      joinedChannel.current = null;
+    };
+  }, [activeChannelId, name]);
+
+  // ws events
+  useEffect(() => {
+    if (wsStatus !== "open") return;
+    const offs = [
+      chatSocket.on("message:new", (d: { message: Message }) => {
+        const m = d.message;
+        setMessages((prev) => {
+          if (prev.some((x) => x.id === m.id)) return prev;
+          if (m.channel_id === activeChannelId) {
+            stickRef.current = true;
+            return [...prev, m];
+          }
+          return prev;
+        });
+        if (m.channel_id !== activeChannelId) {
+          setUnread((u) => new Map(u).set(m.channel_id, (u.get(m.channel_id) || 0) + 1));
+        }
+      }),
+      chatSocket.on("message:update", (d: { message: Message }) => {
+        setMessages((prev) => prev.map((m) => (m.id === d.message.id ? d.message : m)));
+      }),
+      chatSocket.on("message:delete", (d: { id: number }) => {
+        setMessages((prev) => prev.filter((m) => m.id !== d.id));
+      }),
+      chatSocket.on("typing", (d: { channelId: number; count: number }) => {
+        if (d.channelId === activeChannelId) setTypingCount(d.count);
+      }),
+      chatSocket.on("presence", (d: { channelId: number; names: string[]; count: number }) => {
+        if (d.channelId === activeChannelId) setPresence({ names: d.names, count: d.count });
+      }),
+      chatSocket.on("servers:changed", () => {
+        void loadServers();
+      }),
+    ];
+    return () => offs.forEach((off) => off());
+  }, [wsStatus, activeChannelId, loadServers]);
+
+  // auto scroll
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  }, [messages, typingCount]);
+
+  function handleScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+  }
+
+  async function loadOlder() {
+    if (!activeChannelId || !messages.length || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await getMessages(activeChannelId, messages[0].id);
+      setMessages((prev) => [...page.messages, ...prev]);
+      setHasMore(page.hasMore);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  const handleSend = useCallback(
+    async (content: string, displayName: string) => {
+      if (!activeChannelId) throw new Error("no channel");
+      await sendMessage(activeChannelId, {
+        content,
+        display_name: displayName,
+        reply_to: replyTo?.id ?? null,
+      });
+      setReplyTo(null);
+    },
+    [activeChannelId, replyTo]
+  );
+
+  const handleTyping = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTypingSent.current < 1600) return;
+    lastTypingSent.current = now;
+    chatSocket.send("typing", { name: name || "Anon" });
+  }, [name]);
+
+  const handleEditSave = useCallback(async () => {
+    if (!editing) return;
+    const content = editing.content.trim();
+    if (!content) return;
+    try {
+      const updated = await editMessage(editing.id, content);
+      setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+    } finally {
+      setEditing(null);
+    }
+  }, [editing]);
+
+  const handleDelete = useCallback(
+    (m: Message) => {
+      if (!window.confirm(m.mine ? "Delete this message?" : "Delete this message? (admin power)")) return;
+      void deleteMessage(m.id).then(() => {
+        setMessages((prev) => prev.filter((x) => x.id !== m.id));
+      });
+    },
+    []
+  );
+
+  const jumpToBottom = () => {
+    stickRef.current = true;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
+  const currentChannel = serverDetail?.channels.find((c) => c.id === activeChannelId) || null;
+
+  if (servers.length === 0 && !bootError) {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-accent" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0">
+      <ServerRail servers={servers} activeServerId={activeServerId} onSelect={setActiveServerId} isAdmin={isAdmin} />
+
+      {servers.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center p-8">
+          <div className="card max-w-lg p-10 text-center">
+            <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-accent to-acc2 text-2xl font-black text-base shadow-lg shadow-accent/20">
+              N
+            </span>
+            <h1 className="mt-5 text-2xl font-extrabold tracking-tight">
+              Welcome to <span className="grad-text">Nefonym</span>
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-dim">
+              The anonymous club is still being set up. No servers exist yet — an admin needs to create one
+              (with channels and message settings) to get the party started.
+            </p>
+            <p className="mt-4 text-xs text-faint">
+              {bootError ? `⚠ ${bootError}` : "Everyone else can chat instantly — no account needed."}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <ChannelSidebar
+          serverName={activeServer?.name || ""}
+          description={activeServer?.description || ""}
+          cooldown={activeServer?.cooldown_seconds ?? 5}
+          channels={serverDetail?.channels || []}
+          activeChannelId={activeChannelId}
+          unread={unread}
+          presence={presence.count}
+          onSelect={setActiveChannelId}
+          isAdmin={isAdmin}
+        />
+      )}
+
+      <main className="flex min-w-0 flex-1 flex-col">
+        {/* channel header */}
+        {currentChannel && (
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge/60 px-4">
+            <Hash className="h-5 w-5 text-faint" />
+            <span className="text-[15px] font-bold">{currentChannel.name}</span>
+            {currentChannel.topic && (
+              <span className="hidden truncate text-xs text-dim md:block">· {currentChannel.topic}</span>
+            )}
+            <span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
+              <Users className="h-3.5 w-3.5" />
+              {presence.count} online
+            </span>
+          </div>
+        )}
+
+        {/* backend inactive banner */}
+        {!backendActive && (
+          <div className="flex items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs font-semibold text-red-300">
+            <AlertTriangle className="h-4 w-4" />
+            Backend inactive — you’re viewing an offline shell. Reconnecting automatically…
+            <button onClick={() => void loadServers()} className="ml-auto inline-flex items-center gap-1 rounded-md bg-red-500/20 px-2 py-1 hover:bg-red-500/30">
+              <RefreshCw className="h-3 w-3" /> Retry
+            </button>
+          </div>
+        )}
+
+        {/* messages */}
+        <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto py-2">
+          {bootError && !servers.length ? (
+            <div className="grid h-full place-items-center p-8">
+              <div className="card max-w-sm p-8 text-center">
+                <AlertTriangle className="mx-auto h-8 w-8 text-amber-400" />
+                <p className="mt-3 text-sm font-semibold">{bootError}</p>
+                <button onClick={() => void loadServers()} className="btn-primary mt-4">
+                  <RefreshCw className="h-4 w-4" /> Try again
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {hasMore && (
+            <div className="flex justify-center py-2">
+              <button onClick={() => void loadOlder()} className="btn-ghost text-xs" disabled={loadingOlder}>
+                {loadingOlder ? "Loading…" : "Load earlier messages"}
+              </button>
+            </div>
+          )}
+
+          {messages.map((m, i) => {
+            const prev = messages[i - 1];
+            const isGroupStart =
+              !prev || prev.sender_id !== m.sender_id || new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() > 5 * 60_000;
+            return (
+              <MessageItem
+                key={m.id}
+                message={m}
+                isGroupStart={isGroupStart}
+                isAdmin={isAdmin}
+                editing={editing?.id === m.id}
+                editText={editing?.id === m.id ? editing.content : ""}
+                onEditText={(v) => setEditing((e) => (e ? { ...e, content: v } : e))}
+                onSaveEdit={() => void handleEditSave()}
+                onCancelEdit={() => setEditing(null)}
+                onReply={(msg) => setReplyTo({ id: msg.id, display_name: msg.display_name, content: msg.content })}
+                onEdit={(msg) => setEditing({ id: msg.id, content: msg.content })}
+                onDelete={handleDelete}
+              />
+            );
+          })}
+
+          {!messages.length && currentChannel && (
+            <div className="px-6 py-10 text-sm text-faint">
+              <p className="text-lg font-bold text-ink/80"># {currentChannel.name}</p>
+              <p className="mt-1">Nothing here yet — say the first word. 🔇</p>
+            </div>
+          )}
+        </div>
+
+        {/* typing + input */}
+        <div className="shrink-0">
+          {typingCount > 0 && <TypingDots count={typingCount} />}
+          <MessageInput
+            channelName={currentChannel?.name || ""}
+            cooldown={activeServer?.cooldown_seconds ?? 5}
+            replyTo={replyTo}
+            onClearReply={() => setReplyTo(null)}
+            onSend={handleSend}
+            onTyping={handleTyping}
+            disabled={!currentChannel || !backendActive}
+          />
+        </div>
+      </main>
+
+      <MemberList names={presence.names} count={presence.count} />
+
+      {/* jump to bottom */}
+      {!stickRef.current && messages.length > 0 && (
+        <button
+          onClick={jumpToBottom}
+          className="absolute bottom-24 right-8 z-30 grid h-10 w-10 place-items-center rounded-full border border-edge bg-panel2 text-accent shadow-xl transition hover:scale-105"
+          title="Jump to latest"
+        >
+          <ArrowDown className="h-5 w-5" />
+        </button>
+      )}
+
+      {/* welcome modal */}
+      <Modal open={welcomeOpen} onClose={() => setWelcomeOpen(false)} title="Welcome to the club">
+        <p className="mb-4 text-sm text-dim">
+          Nefonym is an anonymous hangout. Pick a display name people see — or stay{" "}
+          <span className="font-semibold italic text-dim">Anon</span>. No account, no email, no strings.
+        </p>
+        <input
+          autoFocus
+          value={draftName}
+          maxLength={32}
+          onChange={(e) => setDraftName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              if (draftName.trim()) setName(draftName.trim().slice(0, 32));
+              setWelcomeOpen(false);
+              sessionStorage.setItem("nefonym_welcomed", "1");
+            }
+          }}
+          placeholder="Your display name (optional)"
+          className="input"
+        />
+        <div className="mt-4 flex gap-2">
+          <button
+            onClick={() => {
+              if (draftName.trim()) setName(draftName.trim().slice(0, 32));
+              setWelcomeOpen(false);
+              sessionStorage.setItem("nefonym_welcomed", "1");
+            }}
+            className="btn-primary flex-1"
+          >
+            Enter the club
+          </button>
+          <button
+            onClick={() => {
+              setName("");
+              setWelcomeOpen(false);
+              sessionStorage.setItem("nefonym_welcomed", "1");
+            }}
+            className="btn-ghost"
+          >
+            Stay Anon
+          </button>
+        </div>
+      </Modal>
+    </div>
+  );
+}

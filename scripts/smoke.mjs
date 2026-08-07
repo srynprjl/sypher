@@ -1,0 +1,191 @@
+// Nefonym integration smoke test (`npm run smoke`): boots the server on port
+// 3999 with an in-memory store and exercises auth, CRUD, cooldowns, permissions,
+// payments, tracking and realtime WebSocket delivery. Exits non-zero on failure.
+import { spawn } from "node:child_process";
+import { WebSocket } from "ws";
+
+const ROOT = process.cwd();
+const PORT = 3999;
+const BASE = `http://127.0.0.1:${PORT}`;
+const WS = `ws://127.0.0.1:${PORT}/ws`;
+
+let failures = 0;
+const ok = (name, cond, extra = "") => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${name}${extra ? "  (" + extra + ")" : ""}`);
+  if (!cond) failures++;
+};
+
+const child = spawn("node", ["server/index.mjs"], {
+  cwd: ROOT,
+  env: {
+    ...process.env,
+    BACKEND_PORT: String(PORT),
+    NODE_ENV: "test",
+    ADMIN_USERNAME: "admin",
+    ADMIN_PASSWORD: "secret123",
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+
+let out = "";
+child.stdout.on("data", (d) => (out += d));
+child.stderr.on("data", (d) => (out += d));
+
+const waitFor = (needle, ms = 10000) =>
+  new Promise((res, rej) => {
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      if (out.includes(needle)) {
+        clearInterval(iv);
+        res();
+      } else if (Date.now() - t0 > ms) {
+        clearInterval(iv);
+        rej(new Error(`timeout waiting for "${needle}". Logs:\n${out}`));
+      }
+    }, 100);
+  });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let adminCookie = "";
+const api = async (path, { method = "GET", body, guest, noAdmin = false } = {}) => {
+  const res = await fetch(BASE + "/api" + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(guest ? { "X-Guest-Id": guest } : {}),
+      ...(!noAdmin && adminCookie ? { Cookie: adminCookie } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const setCookie = res.headers.get("set-cookie");
+  if (setCookie && setCookie.includes("nefonym_admin")) adminCookie = setCookie.split(";")[0];
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {}
+  return { status: res.status, json };
+};
+
+try {
+  await waitFor("listening");
+  console.log("── server booted ──");
+
+  let r = await api("/health");
+  ok("health ok", r.status === 200 && r.json.ok === true, r.json.db);
+
+  const guest = "test-guest-0001";
+  r = await api("/servers", { guest });
+  ok("servers empty", r.status === 200 && r.json.length === 0);
+
+  r = await api("/admin/login", { method: "POST", body: { username: "admin", password: "secret123" } });
+  ok("admin login", r.status === 200 && r.json.username === "admin");
+  r = await api("/admin/login", { method: "POST", body: { username: "admin", password: "wrong" } });
+  ok("admin login rejected", r.status === 401);
+
+  r = await api("/admin/servers", { method: "POST", body: { name: "Lounge", description: "cool", cooldown_seconds: 1 } });
+  ok("create server", r.status === 201 && r.json.cooldown_seconds === 1, r.json.name);
+  const serverId = r.json.id;
+  r = await api(`/admin/servers/${serverId}/channels`, { method: "POST", body: { name: "general", topic: "hello" } });
+  ok("create channel", r.status === 201, r.json.name);
+  const channelId = r.json.id;
+
+  r = await api(`/channels/${channelId}/messages`, {
+    method: "POST",
+    guest,
+    body: { content: "Hello world from anon", display_name: "" },
+  });
+  ok("send anon message", r.status === 201 && r.json.display_name === "Anon" && r.json.mine === true, r.json.display_name);
+  const msgId = r.json.id;
+
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "too fast" } });
+  ok("cooldown enforced", r.status === 429, `retryAfter=${r.json.retryAfter}`);
+  await sleep(1100);
+
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "I am Bob", display_name: "Bob" } });
+  ok("send named message", r.status === 201 && r.json.display_name === "Bob" && r.json.is_anon === false);
+
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "x".repeat(4001), display_name: "" } });
+  ok("4000 char limit", r.status === 400);
+  await sleep(1100);
+
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "replying", display_name: "Bob", reply_to: msgId } });
+  ok("reply created", r.status === 201 && r.json.reply_to === msgId);
+
+  r = await api(`/messages/${msgId}`, { method: "PATCH", guest, body: { content: "edited!" } });
+  ok("edit own message", r.status === 200 && r.json.content === "edited!" && r.json.edited_at);
+
+  await sleep(1100);
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "other guy", display_name: "Carol" } });
+  const otherId = r.json.id;
+  r = await api(`/messages/${otherId}`, { method: "DELETE", guest: "test-guest-0002", noAdmin: true });
+  ok("cannot delete others", r.status === 403);
+
+  r = await api(`/messages/${otherId}`, { method: "DELETE" });
+  ok("admin deletes any message", r.status === 200);
+
+  r = await api(`/channels/${channelId}/messages`, { guest });
+  ok("messages listed", r.status === 200 && r.json.messages.length >= 2, `count=${r.json.messages.length}`);
+
+  r = await api("/payments", {
+    method: "POST",
+    body: { name: "Tony Stark", email: "t@stark.com", cardNumber: "4242424242424242", expiry: "12/29", cvv: "123" },
+  });
+  ok("joke payment logged", r.status === 201 && r.json.status === "success");
+  r = await api("/admin/payments");
+  ok(
+    "admin sees payments",
+    r.status === 200 && r.json.length === 1 && r.json[0].card_last4 === "4242"
+  );
+  ok("card stored hashed", !r.json[0].card_hash.includes("4242424242424242"));
+
+  r = await api("/me/visit", { method: "POST", guest, body: { path: "/" } });
+  ok("visit logged", r.status === 200);
+  r = await api("/me/tracking", { guest });
+  ok("own tracking visible", r.status === 200 && r.json.session_id === guest && r.json.visits.length >= 1);
+  r = await api("/admin/visits");
+  ok("admin sees visits", r.status === 200 && r.json.length >= 1);
+
+  await new Promise((res) => {
+    const ws = new WebSocket(WS);
+    let gotNew = false;
+    let gotTyping = false;
+    const t = setTimeout(() => {
+      ok("ws message:new received", gotNew);
+      ok("ws typing received", gotTyping);
+      ws.close();
+      res();
+    }, 6000);
+    ws.on("open", () => {
+      ws.send(JSON.stringify({ type: "join", channelId, name: "WsGuy" }));
+    });
+    ws.on("message", (raw) => {
+      const d = JSON.parse(raw.toString());
+      if (d.type === "message:new" && d.message.channel_id === channelId) gotNew = true;
+      if (d.type === "typing") gotTyping = true;
+    });
+    ws.on("error", () => {
+      /* ignore */
+    });
+    setTimeout(() => {
+      fetch(`${BASE}/api/channels/${channelId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Guest-Id": "test-guest-0003" },
+        body: JSON.stringify({ content: "ws ping", display_name: "" }),
+      }).catch(() => {});
+      const ty = new WebSocket(WS);
+      ty.on("open", () => {
+        ty.send(JSON.stringify({ type: "join", channelId, name: "Typer" }));
+        setTimeout(() => ty.send(JSON.stringify({ type: "typing", name: "Typer" })), 200);
+      });
+    }, 800);
+  });
+
+  console.log(`\n${failures === 0 ? "ALL TESTS PASSED" : failures + " TEST(S) FAILED"}`);
+} catch (err) {
+  console.log("ERROR:", err.message);
+  failures++;
+} finally {
+  child.kill("SIGTERM");
+  setTimeout(() => process.exit(failures === 0 ? 0 : 1), 500);
+}
