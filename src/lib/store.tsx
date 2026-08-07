@@ -50,7 +50,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshAdmin = useCallback(() => {
     adminMe()
-      .then((me) => setAdmin(me))
+      .then((me) => setAdmin(me && me.username ? me : null))
       .catch(() => setAdmin(null));
   }, []);
 

@@ -297,8 +297,12 @@ export function createRoutes(hub) {
     res.json({ ok: true });
   });
 
-  router.get("/admin/me", requireAdmin, (req, res) => {
-    res.json({ username: req.admin.username });
+  // Returns { username: null } (HTTP 200) for anonymous visitors so the
+  // frontend's "am I logged in?" check doesn't spam 401s in the console.
+  // All other admin routes still enforce auth via requireAdmin.
+  router.get("/admin/me", (req, res) => {
+    const admin = currentAdmin(req);
+    res.json({ username: admin ? admin.username : null });
   });
 
   router.get("/admin/stats", requireAdmin, async (req, res) => {
