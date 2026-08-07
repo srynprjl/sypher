@@ -19,8 +19,8 @@ trail of everything the site logs.
 - **Reply & edit** — reply to any message (quoted), edit your own, delete your own
 - **Admin powers** — admin login, create/rename/delete servers & channels, set a **per-server cooldown**
   (default 5s) and char limit is fixed at **4000 chars**, delete *any* message
-- **Tracking** — every session logs IP, approximate geo-location, browser/device and page visits. Guests
-  see only *their own* footprint; admins see everything
+- **Tracking (admin-only)** — every session logs IP, approximate geo-location, browser/device and page
+  visits. Only the site admin can view this data (admin console → **Footprints**); guests never see it
 - **Joke payment** — always-visible “Pay $999 to join the club” ad → fake checkout → fake success. Fields
   are logged server-side (card/CVV stored only as SHA-256 hashes, last-4 only)
 - **Graceful degradation** — if the backend is unreachable, the frontend still renders and shows a clear
@@ -143,7 +143,8 @@ cPanel runs Node apps through **“Setup Node.js App”** (Passenger). Steps:
 1. Open your app URL → click **Admin** (or go to `/admin`).
 2. Log in with the `ADMIN_USERNAME` / `ADMIN_PASSWORD` you set.
 3. Create a **server**, then a **channel**, and start talking. The joke ad is always visible; `/pay` is
-   the fake checkout; `/me` is your footprint.
+   the fake checkout. Footprint data (IPs/locations/visits) is visible only to you, in **Footprints**
+   under the admin console.
 
 ### Troubleshooting (cPanel)
 
@@ -303,4 +304,5 @@ The loop is always: **change → push → pull → install → build → restart
 - Edit/delete is ownership-checked server-side — you can only touch your own messages unless you’re admin.
 - Card numbers & CVVs from the joke checkout are stored **only as SHA-256 hashes** (last-4 kept for the
   laugh). This is a joke page; real payments would need a real processor.
-- IPs are logged for abuse prevention; guests can review their own data at `/me`.
+- IPs are logged for abuse prevention; tracking data is visible **only to the admin** (admin console →
+  Footprints).

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowDown, Hash, Loader2, Plus, RefreshCw, Users } from "lucide-react";
+import { AlertTriangle, ArrowDown, Hash, Loader2, Menu, Plus, RefreshCw, Users } from "lucide-react";
 import type { Message, ServerDetail, ServerInfo } from "../lib/types";
 import { getMessages, getServer, listServers, sendMessage, editMessage, deleteMessage, recordVisit } from "../lib/api";
 import { chatSocket, useSocketStatus } from "../lib/socket";
@@ -33,6 +33,7 @@ export default function ChatPage() {
   const [presence, setPresence] = useState<{ names: string[]; count: number }>({ names: [], count: 0 });
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [draftName, setDraftName] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false); // mobile channel drawer
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -272,6 +273,34 @@ export default function ChatPage() {
     <div className="flex h-full min-h-0">
       <ServerRail servers={servers} activeServerId={activeServerId} onSelect={setActiveServerId} isAdmin={isAdmin} />
 
+      {/* mobile drawer backdrop */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setSidebarOpen(false)} />
+      )}
+      {/* channel sidebar: static column on desktop, slide-over drawer on mobile */}
+      <div className={`${sidebarOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden"} lg:static lg:z-auto lg:flex`}>
+        <ChannelSidebar
+          serverName={activeServer?.name || ""}
+          description={activeServer?.description || ""}
+          cooldown={activeServer?.cooldown_seconds ?? 5}
+          channels={serverDetail?.channels || []}
+          activeChannelId={activeChannelId}
+          unread={unread}
+          presence={presence.count}
+          onSelect={(id) => {
+            setActiveChannelId(id);
+            setSidebarOpen(false);
+          }}
+          isAdmin={isAdmin}
+          servers={servers}
+          activeServerId={activeServerId}
+          onSelectServer={(id) => {
+            setActiveServerId(id);
+            setSidebarOpen(false);
+          }}
+        />
+      </div>
+
       {servers.length === 0 ? (
         <div className="flex flex-1 items-center justify-center p-8">
           <div className="card max-w-lg p-10 text-center">
@@ -313,9 +342,33 @@ export default function ChatPage() {
       )}
 
       <main className="flex min-w-0 flex-1 flex-col">
-        {/* channel header — Discord style */}
+        {/* mobile top bar — menu + channel/server name + presence */}
+        {servers.length > 0 && (
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[#26282c] px-3 shadow-[0_1px_0_rgba(0,0,0,0.2)] lg:hidden">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              title="Channels"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <Hash className="h-5 w-5 shrink-0 text-[#80848e]" />
+            <span className="truncate text-[15px] font-semibold text-[#f2f3f5]">
+              {currentChannel?.name || activeServer?.name || "Nefonym"}
+            </span>
+            <span className="ml-auto flex items-center gap-1.5 text-sm text-[#b5bac1]">
+              <span
+                title={wsStatus === "open" ? "Connected" : backendActive ? "Connecting…" : "Backend inactive"}
+                className={`h-2 w-2 rounded-full ${!backendActive ? "bg-danger" : wsStatus === "open" ? "bg-online" : "bg-gold"}`}
+              />
+              {presence.count}
+            </span>
+          </div>
+        )}
+
+        {/* channel header — Discord style (desktop) */}
         {currentChannel && (
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[#26282c] px-4 shadow-[0_1px_0_rgba(0,0,0,0.2)]">
+          <div className="hidden h-12 shrink-0 items-center gap-2 border-b border-[#26282c] px-4 shadow-[0_1px_0_rgba(0,0,0,0.2)] lg:flex">
             <Hash className="h-6 w-6 text-[#80848e]" />
             <span className="text-[15px] font-semibold text-[#f2f3f5]">{currentChannel.name}</span>
             {currentChannel.topic && (

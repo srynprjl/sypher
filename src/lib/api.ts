@@ -7,7 +7,6 @@ import type {
   ServerDetail,
   ServerInfo,
   Stats,
-  TrackingInfo,
   VisitRecord,
 } from "./types";
 
@@ -21,16 +20,25 @@ export const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "")
 
 const GUEST_KEY = "nefonym_guest_id";
 
+// Last-resort unique id used when storage is blocked (e.g. sandboxed iframes).
+// Must stay unique per browser or every visitor would share one sender identity.
+let memoryGuest = "";
+const randomGuest = () =>
+  crypto.randomUUID
+    ? crypto.randomUUID()
+    : `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
 export function getGuestId(): string {
   try {
     let id = localStorage.getItem(GUEST_KEY);
     if (!id || id.length < 8) {
-      id = crypto.randomUUID();
+      id = randomGuest();
       localStorage.setItem(GUEST_KEY, id);
     }
     return id;
   } catch {
-    return "fallback-guest";
+    if (!memoryGuest) memoryGuest = randomGuest();
+    return memoryGuest;
   }
 }
 
@@ -96,10 +104,9 @@ export const submitPayment = (body: {
   body: JSON.stringify(body),
 });
 
-// ── tracking ──
+// ── tracking (logged only; the footprint view is admin-only now) ──
 export const recordVisit = (path: string) =>
   request<{ ok: boolean }>("/me/visit", { method: "POST", body: JSON.stringify({ path }) });
-export const getMyTracking = () => request<TrackingInfo>("/me/tracking");
 
 // ── admin auth ──
 export const adminLogin = (username: string, password: string) =>

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Fingerprint, Plus, ShieldCheck } from "lucide-react";
+import { Plus, ShieldCheck } from "lucide-react";
 import type { ServerInfo } from "../lib/types";
 import { initials } from "../lib/format";
 
@@ -76,7 +76,7 @@ function RailButton({
 
 export default function ServerRail({ servers, activeServerId, onSelect, isAdmin }: Props) {
   return (
-    <nav className="flex w-[72px] shrink-0 flex-col items-center gap-2 bg-rail py-3">
+    <nav className="hidden w-[72px] shrink-0 flex-col items-center gap-2 bg-rail py-3 lg:flex">
       <RailButton label="Nefonym" to="/" active={true}>
         <span className="text-lg font-bold">N</span>
       </RailButton>
@@ -100,9 +100,6 @@ export default function ServerRail({ servers, activeServerId, onSelect, isAdmin 
       )}
 
       <div className="mt-auto flex flex-col items-center gap-2">
-        <RailButton label="Your footprint" to="/me">
-          <Fingerprint className="h-5 w-5" />
-        </RailButton>
         <RailButton label={isAdmin ? "Admin console" : "Admin login"} to="/admin">
           <ShieldCheck className="h-5 w-5" />
         </RailButton>

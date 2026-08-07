@@ -14,6 +14,7 @@ body,
 
 body {
   @apply bg-base text-ink font-sans antialiased;
+  touch-action: manipulation; /* no double-tap zoom on buttons (mobile) */
 }
 
 /* Discord-style thin scrollbars */

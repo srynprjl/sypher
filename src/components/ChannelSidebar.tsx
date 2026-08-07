@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { ChevronDown, Fingerprint, Hash, Plus, ShieldCheck, Timer, Users } from "lucide-react";
-import type { ChannelInfo } from "../lib/types";
+import { ChevronDown, Hash, Plus, ShieldCheck, Timer, Users } from "lucide-react";
+import type { ChannelInfo, ServerInfo } from "../lib/types";
 import { hashGradient, initials } from "../lib/format";
 import { useApp } from "../lib/store";
 
@@ -14,6 +14,10 @@ interface Props {
   presence: number;
   onSelect: (id: number) => void;
   isAdmin: boolean;
+  // mobile drawer extras (the server rail is hidden below lg)
+  servers?: ServerInfo[];
+  activeServerId?: number | null;
+  onSelectServer?: (id: number) => void;
 }
 
 export default function ChannelSidebar({
@@ -26,6 +30,9 @@ export default function ChannelSidebar({
   presence,
   onSelect,
   isAdmin,
+  servers = [],
+  activeServerId = null,
+  onSelectServer,
 }: Props) {
   const { name, admin } = useApp();
   const [g1, g2] = hashGradient(name || "Anon");
@@ -40,6 +47,24 @@ export default function ChannelSidebar({
         <span className="truncate text-[15px] font-semibold text-[#f2f3f5]">{serverName || "…"}</span>
         <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-[#b5bac1]" />
       </button>
+
+      {/* server switcher — mobile only (the rail is hidden below lg) */}
+      {servers.length > 1 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto px-4 py-2 lg:hidden">
+          {servers.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => onSelectServer?.(s.id)}
+              title={s.name}
+              className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white transition-colors ${
+                s.id === activeServerId ? "bg-accent" : "bg-panel2 hover:bg-accent/70"
+              }`}
+            >
+              {initials(s.name).slice(0, 2)}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* server meta */}
       <div className="flex flex-wrap items-center gap-1.5 px-4 pt-2.5">
@@ -116,9 +141,6 @@ export default function ChannelSidebar({
             {admin ? `admin · ${admin.username}` : "guest"}
           </p>
         </div>
-        <Link to="/me" title="Your footprint" className="grid h-8 w-8 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]">
-          <Fingerprint className="h-5 w-5" />
-        </Link>
         <Link to="/admin" title="Admin" className="grid h-8 w-8 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]">
           <ShieldCheck className={`h-5 w-5 ${isAdmin ? "text-accent" : ""}`} />
         </Link>

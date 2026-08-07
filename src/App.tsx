@@ -5,7 +5,6 @@ import PaymentAd from "./components/PaymentAd";
 import ChatPage from "./pages/ChatPage";
 import PayPage from "./pages/PayPage";
 import AdminPage from "./pages/AdminPage";
-import MePage from "./pages/MePage";
 
 // keep the realtime socket alive for the whole session
 chatSocket.connect();
@@ -20,7 +19,6 @@ export default function App() {
               <Route path="/" element={<ChatPage />} />
               <Route path="/pay" element={<PayPage />} />
               <Route path="/admin" element={<AdminPage />} />
-              <Route path="/me" element={<MePage />} />
               <Route path="*" element={<ChatPage />} />
             </Routes>
           </main>

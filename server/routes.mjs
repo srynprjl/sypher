@@ -262,7 +262,9 @@ export function createRoutes(hub) {
     res.json({ ok: true });
   });
 
-  router.get("/me/tracking", async (req, res) => {
+  // Footprint viewer is admin-only. Tracking itself is still logged on every
+  // visit (POST /me/visit above) for the admin console.
+  router.get("/me/tracking", requireAdmin, async (req, res) => {
     const guestId = resolveGuestId(req, res);
     const visits = await db.getVisits(guestId, 100);
     const ip = clientIp(req);

@@ -141,8 +141,10 @@ try {
 
   r = await api("/me/visit", { method: "POST", guest, body: { path: "/" } });
   ok("visit logged", r.status === 200);
+  r = await api("/me/tracking", { guest, noAdmin: true });
+  ok("tracking hidden from guests", r.status === 401);
   r = await api("/me/tracking", { guest });
-  ok("own tracking visible", r.status === 200 && r.json.session_id === guest && r.json.visits.length >= 1);
+  ok("admin can view tracking", r.status === 200 && r.json.session_id === guest && r.json.visits.length >= 1);
   r = await api("/admin/visits");
   ok("admin sees visits", r.status === 200 && r.json.length >= 1);
 

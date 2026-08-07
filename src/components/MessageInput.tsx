@@ -23,6 +23,14 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
   const [askName, setAskName] = useState(false);
   const [draftName, setDraftName] = useState("");
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const anonTouched = useRef(false); // user explicitly chose anon/named via the toggle
+
+  // If a display name appears (e.g. picked in the welcome modal after this
+  // input mounted), stop defaulting to "Anon" unless the user explicitly
+  // chose to stay anonymous. This is why messages used to all send as "Anon".
+  useEffect(() => {
+    if (!anonTouched.current && name.trim()) setAnon(false);
+  }, [name]);
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -56,9 +64,12 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
   return (
     <div className="px-4 pb-6">
       {/* compose settings row (Discord keeps this clean; our anon feature lives here) */}
-      <div className="mb-1.5 flex items-center gap-1.5 text-xs">
+      <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs">
         <button
-          onClick={() => setAnon((a) => !a)}
+          onClick={() => {
+            anonTouched.current = true;
+            setAnon((a) => !a);
+          }}
           className={`inline-flex items-center gap-1.5 rounded-[4px] px-2 py-1 font-medium transition-colors ${
             anon ? "bg-panel2 text-[#dbdee1]" : "bg-accent/20 text-accent hover:bg-accent/30"
           }`}
@@ -133,13 +144,13 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
         />
         <button
           title="Gift (also fake)"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2"
+          className="hidden h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 sm:grid"
         >
           <Gift className="h-6 w-6" />
         </button>
         <button
           title="Emoji (also fake)"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2"
+          className="hidden h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 sm:grid"
         >
           <Smile className="h-6 w-6" />
         </button>
@@ -182,6 +193,7 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
               </button>
               <button
                 onClick={() => {
+                  anonTouched.current = true;
                   setName("");
                   setAnon(true);
                   setAskName(false);
