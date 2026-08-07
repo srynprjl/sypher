@@ -196,6 +196,7 @@ try {
       env: {
         ...process.env,
         BACKEND_PORT: "3998",
+        NODE_ENV: "test", // keep the demo store from touching data/db.json
         CORS_ORIGIN: "https://front.example.com,https://other.example.com",
         ADMIN_USERNAME: "admin",
         ADMIN_PASSWORD: "secret123",

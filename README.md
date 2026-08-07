@@ -47,7 +47,8 @@ npm run dev        # Vite on :3000, API+WS on :3001 (proxied)
 
 - Frontend: `http://localhost:3000`
 - If `DATABASE_URL` is missing/unreachable the server falls back to an **in-memory store** (demo mode —
-  everything works, but data resets on restart).
+  everything works, and data **survives restarts** via a gitignored `data/db.json`; delete that file to
+  reset). Set `DATABASE_URL` for a real PostgreSQL backend.
 
 ### Environment variables
 

@@ -23,6 +23,53 @@ const memory = {
   visits: [],
 };
 
+// ── Demo-mode persistence ────────────────────────────────────────────
+// The in-memory store normally dies with the process, which made servers and
+// channels "disappear" on every restart. When not in test mode we snapshot the
+// store to data/db.json (gitignored) on each change and restore it on boot,
+// so demo data survives restarts. Set DATABASE_URL for real persistence.
+const DATA_DIR = path.join(__dirname, "..", "data");
+const DATA_FILE = path.join(DATA_DIR, "db.json");
+const persistent = process.env.NODE_ENV !== "test";
+
+// Written synchronously right after each mutation so nothing is lost even if
+// the process dies immediately (demo data is tiny — a few KB).
+function persistMemory() {
+  if (!persistent) return;
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(DATA_FILE, JSON.stringify({ ...memory, seq: sequence }, null, 2));
+  } catch (err) {
+    console.warn("[db] could not save demo data:", err.message);
+  }
+}
+
+function loadMemory() {
+  if (!persistent) return;
+  try {
+    if (!fs.existsSync(DATA_FILE)) return;
+    const saved = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+    if (!saved || typeof saved !== "object") return;
+    memory.servers = Array.isArray(saved.servers) ? saved.servers : [];
+    memory.channels = Array.isArray(saved.channels) ? saved.channels : [];
+    memory.messages = Array.isArray(saved.messages) ? saved.messages : [];
+    memory.admins = Array.isArray(saved.admins) ? saved.admins : [];
+    memory.payments = Array.isArray(saved.payments) ? saved.payments : [];
+    memory.visits = Array.isArray(saved.visits) ? saved.visits : [];
+    sequence = {
+      servers: saved.seq?.servers ?? memory.servers.reduce((m, s) => Math.max(m, s.id), 0),
+      channels: saved.seq?.channels ?? memory.channels.reduce((m, s) => Math.max(m, s.id), 0),
+      messages: saved.seq?.messages ?? memory.messages.reduce((m, s) => Math.max(m, s.id), 0),
+      admins: saved.seq?.admins ?? memory.admins.reduce((m, s) => Math.max(m, s.id), 0),
+      payments: saved.seq?.payments ?? memory.payments.reduce((m, s) => Math.max(m, s.id), 0),
+      visits: saved.seq?.visits ?? memory.visits.reduce((m, s) => Math.max(m, s.id), 0),
+    };
+    console.log(`[db] Demo store restored ${memory.servers.length} server(s) from data/db.json`);
+  } catch (err) {
+    console.warn("[db] could not load demo data:", err.message);
+  }
+}
+
 export const getMode = () => mode;
 
 async function runMigration(sql) {
@@ -54,9 +101,10 @@ export async function initDb() {
       console.warn("[db] PostgreSQL unavailable — using in-memory demo store:", err.message);
     }
   } else {
-    console.log("[db] No DATABASE_URL — using in-memory demo store.");
+    console.log("[db] No DATABASE_URL — using in-memory demo store (persistent to data/db.json).");
   }
   mode = "memory";
+  loadMemory();
 }
 
 export const q = (text, params) => pool.query(text, params);
@@ -102,6 +150,7 @@ export async function createServer({ name, description, icon_color, cooldown_sec
     created_at: new Date().toISOString(),
   };
   memory.servers.push(s);
+  persistMemory();
   return s;
 }
 
@@ -121,6 +170,7 @@ export async function updateServer(id, fields) {
   const s = memory.servers.find((x) => x.id === id);
   if (!s) return null;
   Object.assign(s, fields);
+  persistMemory();
   return s;
 }
 
@@ -133,6 +183,7 @@ export async function deleteServer(id) {
   memory.messages = memory.messages.filter((m) => !chans.includes(m.channel_id));
   memory.channels = memory.channels.filter((c) => c.server_id !== id);
   memory.servers = memory.servers.filter((s) => s.id !== id);
+  persistMemory();
 }
 
 // ── Channels ─────────────────────────────────────────────────────────
@@ -168,6 +219,7 @@ export async function createChannel({ server_id, name, topic }) {
     created_at: new Date().toISOString(),
   };
   memory.channels.push(c);
+  persistMemory();
   return c;
 }
 
@@ -187,6 +239,7 @@ export async function updateChannel(id, fields) {
   const c = memory.channels.find((x) => x.id === id);
   if (!c) return null;
   Object.assign(c, fields);
+  persistMemory();
   return c;
 }
 
@@ -197,6 +250,7 @@ export async function deleteChannel(id) {
   }
   memory.messages = memory.messages.filter((m) => m.channel_id !== id);
   memory.channels = memory.channels.filter((c) => c.id !== id);
+  persistMemory();
 }
 
 // ── Messages ─────────────────────────────────────────────────────────
@@ -289,6 +343,7 @@ export async function createMessage({ channel_id, sender_id, display_name, is_an
     edited_at: null,
   };
   memory.messages.push(m);
+  persistMemory();
   return m;
 }
 
@@ -304,6 +359,7 @@ export async function updateMessage(id, { content }) {
   if (!m) return null;
   m.content = content;
   m.edited_at = new Date().toISOString();
+  persistMemory();
   return m;
 }
 
@@ -313,6 +369,7 @@ export async function deleteMessage(id) {
     return;
   }
   memory.messages = memory.messages.filter((m) => m.id !== id);
+  persistMemory();
 }
 
 // ── Admins ───────────────────────────────────────────────────────────
@@ -342,6 +399,7 @@ export async function createAdmin({ username, password_hash }) {
   }
   const a = { id: ++sequence.admins, username, password_hash, created_at: new Date().toISOString() };
   memory.admins.push(a);
+  persistMemory();
   return a;
 }
 
@@ -361,6 +419,7 @@ export async function createPayment(p) {
     created_at: new Date().toISOString(),
   };
   memory.payments.push(pay);
+  persistMemory();
   return pay;
 }
 
@@ -383,6 +442,7 @@ export async function addVisit(v) {
     return;
   }
   memory.visits.push({ id: ++sequence.visits, ...v, created_at: new Date().toISOString() });
+  persistMemory();
 }
 
 export async function getVisits(sessionId, limit = 50) {
