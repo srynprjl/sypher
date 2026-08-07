@@ -126,6 +126,12 @@ try {
 
   r = await api(`/channels/${channelId}/messages`, { guest });
   ok("messages listed", r.status === 200 && r.json.messages.length >= 2, `count=${r.json.messages.length}`);
+  const msgIds = r.json.messages.map((m) => m.id);
+  ok(
+    "messages oldest-first",
+    msgIds.every((id, i) => i === 0 || id > msgIds[i - 1]),
+    msgIds.join(",")
+  );
 
   r = await api("/payments", {
     method: "POST",

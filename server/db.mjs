@@ -250,9 +250,13 @@ export async function getMessages(channelId, { before = null, limit = 40 }) {
     const r = await q(sql, params);
     return r.rows.reverse();
   }
+  // memory.messages is insertion-ordered (oldest → newest), so the last `limit`
+  // items ARE the newest — returned as-is (oldest → newest). The Postgres path
+  // orders DESC then reverses for the same result. (A stray .reverse() here used
+  // to return newest-first, which made the chat render newest at the top.)
   let msgs = memory.messages.filter((m) => m.channel_id === channelId);
   if (before) msgs = msgs.filter((m) => m.id < before);
-  return msgs.slice(-limit).reverse();
+  return msgs.slice(-limit);
 }
 
 export async function getMessage(id) {

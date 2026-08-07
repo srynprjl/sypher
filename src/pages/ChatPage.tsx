@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowDown, Hash, Loader2, Menu, Plus, RefreshCw, Users } from "lucide-react";
+import { AlertTriangle, ArrowDown, Hash, Loader2, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Users } from "lucide-react";
 import type { Message, ServerDetail, ServerInfo } from "../lib/types";
 import { getMessages, getServer, listServers, sendMessage, editMessage, deleteMessage, recordVisit } from "../lib/api";
 import { chatSocket, useSocketStatus } from "../lib/socket";
@@ -34,6 +34,24 @@ export default function ChatPage() {
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false); // mobile channel drawer
+  // desktop: left columns (server rail + channel panel) collapsed?
+  const [navOpen, setNavOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("nefonym_nav_open") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const toggleNav = () =>
+    setNavOpen((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem("nefonym_nav_open", next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -271,37 +289,45 @@ export default function ChatPage() {
 
   return (
     <div className="flex h-full min-h-0">
-      <ServerRail servers={servers} activeServerId={activeServerId} onSelect={setActiveServerId} isAdmin={isAdmin} />
+      {navOpen && (
+        <ServerRail servers={servers} activeServerId={activeServerId} onSelect={setActiveServerId} isAdmin={isAdmin} />
+      )}
 
       {/* mobile drawer backdrop */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
-      {/* channel sidebar: static column on desktop, slide-over drawer on mobile */}
-      <div className={`${sidebarOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden"} lg:static lg:z-auto lg:flex`}>
-        <ChannelSidebar
-          serverName={activeServer?.name || ""}
-          description={activeServer?.description || ""}
-          cooldown={activeServer?.cooldown_seconds ?? 5}
-          channels={serverDetail?.channels || []}
-          activeChannelId={activeChannelId}
-          unread={unread}
-          presence={presence.count}
-          onSelect={(id) => {
-            setActiveChannelId(id);
-            setSidebarOpen(false);
-          }}
-          isAdmin={isAdmin}
-          servers={servers}
-          activeServerId={activeServerId}
-          onSelectServer={(id) => {
-            setActiveServerId(id);
-            setSidebarOpen(false);
-          }}
-        />
-      </div>
+      {/* channel sidebar: static column on desktop (collapsible), slide-over drawer on mobile */}
+      {servers.length > 0 && (
+        <div
+          className={`${sidebarOpen ? "fixed inset-y-0 left-0 z-50 flex" : "hidden"} lg:static lg:z-auto ${
+            navOpen ? "lg:flex" : "lg:hidden"
+          }`}
+        >
+          <ChannelSidebar
+            serverName={activeServer?.name || ""}
+            description={activeServer?.description || ""}
+            cooldown={activeServer?.cooldown_seconds ?? 5}
+            channels={serverDetail?.channels || []}
+            activeChannelId={activeChannelId}
+            unread={unread}
+            presence={presence.count}
+            onSelect={(id) => {
+              setActiveChannelId(id);
+              setSidebarOpen(false);
+            }}
+            isAdmin={isAdmin}
+            servers={servers}
+            activeServerId={activeServerId}
+            onSelectServer={(id) => {
+              setActiveServerId(id);
+              setSidebarOpen(false);
+            }}
+          />
+        </div>
+      )}
 
-      {servers.length === 0 ? (
+      {servers.length === 0 && (
         <div className="flex flex-1 items-center justify-center p-8">
           <div className="card max-w-lg p-10 text-center">
             <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-accent text-2xl font-bold text-white shadow-lg shadow-black/30">
@@ -327,18 +353,6 @@ export default function ChatPage() {
             </p>
           </div>
         </div>
-      ) : (
-        <ChannelSidebar
-          serverName={activeServer?.name || ""}
-          description={activeServer?.description || ""}
-          cooldown={activeServer?.cooldown_seconds ?? 5}
-          channels={serverDetail?.channels || []}
-          activeChannelId={activeChannelId}
-          unread={unread}
-          presence={presence.count}
-          onSelect={setActiveChannelId}
-          isAdmin={isAdmin}
-        />
       )}
 
       <main className="flex min-w-0 flex-1 flex-col">
@@ -367,11 +381,18 @@ export default function ChatPage() {
         )}
 
         {/* channel header — Discord style (desktop) */}
-        {currentChannel && (
+        {servers.length > 0 && (
           <div className="hidden h-12 shrink-0 items-center gap-2 border-b border-[#26282c] px-4 shadow-[0_1px_0_rgba(0,0,0,0.2)] lg:flex">
+            <button
+              onClick={toggleNav}
+              title={navOpen ? "Hide sidebar" : "Show sidebar"}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+            >
+              {navOpen ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
+            </button>
             <Hash className="h-6 w-6 text-[#80848e]" />
-            <span className="text-[15px] font-semibold text-[#f2f3f5]">{currentChannel.name}</span>
-            {currentChannel.topic && (
+            <span className="text-[15px] font-semibold text-[#f2f3f5]">{currentChannel?.name || "No channel"}</span>
+            {currentChannel?.topic && (
               <>
                 <span className="text-[#4e5058]">|</span>
                 <span className="hidden truncate text-[14px] text-dim md:block">{currentChannel.topic}</span>
@@ -427,8 +448,14 @@ export default function ChatPage() {
 
           {messages.map((m, i) => {
             const prev = messages[i - 1];
+            // Break the group when the sender changes, when the display name
+            // changes (renames start a fresh block with the new name), or after
+            // a long gap — like a chat app.
             const isGroupStart =
-              !prev || prev.sender_id !== m.sender_id || new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() > 5 * 60_000;
+              !prev ||
+              prev.sender_id !== m.sender_id ||
+              prev.display_name !== m.display_name ||
+              new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() > 5 * 60_000;
             return (
               <MessageItem
                 key={m.id}
