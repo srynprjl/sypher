@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { AdminMe, HealthInfo } from "./types";
-import { adminMe, getGuestId } from "./api";
+import { adminMe, getGuestId, getHealth } from "./api";
 
 const NAME_KEY = "nefonym_name";
 
@@ -34,7 +34,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     const poll = async () => {
       try {
-        const h = await fetch("/api/health").then((r) => r.json());
+        const h = await getHealth();
         if (!cancelled) setHealth(h);
       } catch {
         if (!cancelled) setHealth(null);

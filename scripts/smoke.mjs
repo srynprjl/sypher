@@ -181,6 +181,48 @@ try {
     }, 800);
   });
 
+  // ── CORS (separate frontend/backend hosting) ──
+  {
+    const child2 = spawn("node", ["server/index.mjs"], {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        BACKEND_PORT: "3998",
+        CORS_ORIGIN: "https://front.example.com,https://other.example.com",
+        ADMIN_USERNAME: "admin",
+        ADMIN_PASSWORD: "secret123",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out2 = "";
+    child2.stdout.on("data", (d) => (out2 += d));
+    child2.stderr.on("data", (d) => (out2 += d));
+    try {
+      const B2 = "http://127.0.0.1:3998";
+      const t0 = Date.now();
+      while (!out2.includes("listening on 0.0.0.0:3998") && Date.now() - t0 < 10000) await sleep(100);
+      const preflight = await fetch(`${B2}/api/servers`, {
+        method: "OPTIONS",
+        headers: {
+          Origin: "https://front.example.com",
+          "Access-Control-Request-Method": "GET",
+          "Access-Control-Request-Headers": "Content-Type, X-Guest-Id",
+        },
+      });
+      ok("CORS preflight answered", preflight.status === 204, `status ${preflight.status}`);
+      ok("CORS allows listed origin", preflight.headers.get("access-control-allow-origin") === "https://front.example.com");
+      ok("CORS allows credentials", preflight.headers.get("access-control-allow-credentials") === "true");
+      const got = await fetch(`${B2}/api/health`, { headers: { Origin: "https://front.example.com" } });
+      ok("CORS echoes origin on GET", got.headers.get("access-control-allow-origin") === "https://front.example.com");
+      const denied = await fetch(`${B2}/api/health`, { headers: { Origin: "https://evil.example.com" } });
+      ok("CORS denies unlisted origin", !denied.headers.get("access-control-allow-origin"));
+    } catch (err) {
+      ok("CORS block", false, err.message);
+    } finally {
+      child2.kill("SIGTERM");
+    }
+  }
+
   console.log(`\n${failures === 0 ? "ALL TESTS PASSED" : failures + " TEST(S) FAILED"}`);
 } catch (err) {
   console.log("ERROR:", err.message);

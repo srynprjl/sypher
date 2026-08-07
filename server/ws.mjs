@@ -18,10 +18,26 @@ export function createHub(server) {
   const presence = new Map(); // channelId -> Map(sessionId -> name)
   const pendingTyping = new Set(); // channelIds dirty for the next flush
 
+  const GUEST_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+
   function guestIdFrom(req) {
+    // 1) Same-origin (or SameSite=None cookie): read the guest cookie.
     const cookies = req.headers.cookie || "";
     const match = cookies.match(new RegExp(`(?:^|;\\s*)nefonym_guest=([^;]+)`));
-    return match ? decodeURIComponent(match[1]) : null;
+    if (match) {
+      const id = decodeURIComponent(match[1]);
+      if (GUEST_RE.test(id)) return id;
+    }
+    // 2) Cross-origin fallback: browsers can't set headers on a WebSocket, so
+    // the client passes its guest id as ?gid= on the socket URL. Same value the
+    // API receives via X-Guest-Id, so presence/ownership stay consistent.
+    try {
+      const u = new URL(req.url, "http://localhost");
+      const gid = u.searchParams.get("gid") || "";
+      return GUEST_RE.test(gid) ? gid : null;
+    } catch {
+      return null;
+    }
   }
 
   function adminFrom(req) {
@@ -122,6 +138,12 @@ export function createHub(server) {
 
       if (data.type === "join" && data.channelId && !state.isAdmin) {
         const ch = String(data.channelId);
+        // Switching channels? Drop us from the previous channel's presence so
+        // counts stay accurate (this used to leave stale ghosts behind).
+        if (state.channel && state.channel !== "*" && state.channel !== ch && presence.has(state.channel)) {
+          presence.get(state.channel).delete(state.sessionId);
+          broadcastPresence(state.channel);
+        }
         if (typeof data.name === "string" && data.name) state.name = data.name.slice(0, 32);
         state.channel = ch;
         if (!presence.has(ch)) presence.set(ch, new Map());
@@ -129,6 +151,15 @@ export function createHub(server) {
         broadcastPresence(ch);
         // show fresh typing state to the joiner
         send(ws, { type: "typing", channelId: ch, names: [], count: 0 });
+      }
+
+      // lightweight display-name update (presence rename without a rejoin)
+      if (data.type === "name" && state.channel && state.channel !== "*") {
+        if (typeof data.name === "string" && data.name) state.name = data.name.slice(0, 32);
+        const ch = state.channel;
+        if (!presence.has(ch)) presence.set(ch, new Map());
+        presence.get(ch).set(state.sessionId, state.name);
+        broadcastPresence(ch);
       }
 
       if (data.type === "typing" && state.channel) {

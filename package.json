@@ -9,6 +9,8 @@
   },
   "scripts": {
     "dev": "concurrently -k -s first \"vite --host 0.0.0.0\" \"node server/index.mjs\"",
+    "dev:web": "vite --host 0.0.0.0",
+    "dev:api": "node server/index.mjs",
     "build": "vite build",
     "start": "NODE_ENV=production node server/index.mjs",
     "typecheck": "tsc -b --noEmit",

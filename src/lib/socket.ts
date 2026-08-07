@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getGuestId } from "./api";
 
 type Handler = (data: any) => void;
 export type SocketStatus = "idle" | "connecting" | "open" | "reconnecting";
@@ -13,8 +14,16 @@ class ChatSocket {
   private url: string;
 
   constructor() {
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    this.url = `${proto}//${window.location.host}/ws`;
+    // Separate hosting: VITE_WS_URL wins, then VITE_API_URL (http→ws), then same origin.
+    const api = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+    const wsBase =
+      (import.meta.env.VITE_WS_URL || "").replace(/\/+$/, "") || (api ? api.replace(/^http/, "ws") : "");
+    // The browser can't set headers on a WebSocket, so we pass the guest id as
+    // a query param — the server accepts the cookie OR this ?gid= fallback.
+    const gid = encodeURIComponent(getGuestId());
+    this.url = wsBase
+      ? `${wsBase}/ws?gid=${gid}`
+      : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws?gid=${gid}`;
   }
 
   private setStatus(s: SocketStatus) {

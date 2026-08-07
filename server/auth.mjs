@@ -21,13 +21,22 @@ export function verifyToken(token) {
   }
 }
 
-export const adminCookieOpts = {
+// Same-site cookies by default (single-process hosting: frontend served by the
+// backend). When the frontend and backend are hosted on different origins
+// (CORS_ORIGIN set), browsers require SameSite=None + Secure for cookies to be
+// sent cross-site — so the backend URL must be served over HTTPS. Set
+// COOKIE_SECURE=false only if you knowingly run the backend over plain http.
+const separateFrontend = Boolean(process.env.CORS_ORIGIN);
+const forceInsecure = process.env.COOKIE_SECURE === "false";
+const baseCookieOpts = {
   httpOnly: true,
-  sameSite: "lax",
-  secure: false, // cPanel is often behind http — keep compatible; use HTTPS and it still works for same-site
-  maxAge: 12 * 60 * 60 * 1000,
+  sameSite: separateFrontend ? "none" : "lax",
+  secure: separateFrontend && !forceInsecure,
   path: "/",
 };
+
+export const adminCookieOpts = { ...baseCookieOpts, maxAge: 12 * 60 * 60 * 1000 };
+export const guestCookieOpts = { ...baseCookieOpts, maxAge: 365 * 24 * 3600 * 1000 };
 
 export function readAdminToken(req) {
   return req.cookies?.[ADMIN_COOKIE] || null;

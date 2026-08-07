@@ -42,10 +42,10 @@ trail of everything the site logs.
 ```bash
 npm install        # or: bun install
 cp env.example .env   # fill in DATABASE_URL, JWT_SECRET, ADMIN_USERNAME, ADMIN_PASSWORD
-npm run dev        # Vite on :5173, API+WS on :5174 (proxied)
+npm run dev        # Vite on :3000, API+WS on :3001 (proxied)
 ```
 
-- Frontend: `http://localhost:5173`
+- Frontend: `http://localhost:3000`
 - If `DATABASE_URL` is missing/unreachable the server falls back to an **in-memory store** (demo mode —
   everything works, but data resets on restart).
 
@@ -59,6 +59,10 @@ npm run dev        # Vite on :5173, API+WS on :5174 (proxied)
 | `ADMIN_PASSWORD`  | yes*     | Bootstrap admin password. Make it strong.                               |
 | `PORT`            | host     | Injected by the host (cPanel / Freebuff). Production binds here.        |
 | `BACKEND_PORT`    | optional | Overrides the backend port (dev uses `PORT + 1` automatically).         |
+| `VITE_API_URL`    | separate | Frontend-only (build time). Base URL of the API. Unset → same origin.   |
+| `VITE_WS_URL`     | optional | Frontend-only (build time). WS URL; derived from `VITE_API_URL` if unset.|
+| `CORS_ORIGIN`     | separate | Backend-only. Comma-separated frontend origins to allow, or `*`.        |
+| `COOKIE_SECURE`   | optional | Backend-only. `false` if the backend URL is plain http.                 |
 
 \* Without admin credentials you cannot log in to the admin console.
 
@@ -69,6 +73,8 @@ npm run dev        # Vite on :5173, API+WS on :5174 (proxied)
 | Command            | What it does                                            |
 | ------------------ | ------------------------------------------------------- |
 | `npm run dev`      | Vite dev server + Express/WS backend together (concurrently) |
+| `npm run dev:web`  | Frontend only (Vite)                                    |
+| `npm run dev:api`  | Backend only (Express + WS)                             |
 | `npm run build`    | Builds the frontend into `dist/`                        |
 | `npm start`        | Production: serves `dist/` **and** the API/WS from one Express process |
 
@@ -149,6 +155,142 @@ cPanel runs Node apps through **“Setup Node.js App”** (Passenger). Steps:
   you’re doing.
 - **HTTPS:** if your site is behind http (not https), admin cookies still work (sameSite=lax); prefer
   HTTPS on the URL for security.
+
+---
+
+## Hosting the frontend and backend separately
+
+The app is split into two deployable halves: a **static frontend** (everything Vite builds into
+`dist/`) and a **Node.js backend** (`server/` — the Express API + WebSocket hub). You don't need to
+change any code to host them apart; the frontend just needs to know where the backend lives.
+
+### How it works
+
+| What                       | Where it goes                                        |
+| -------------------------- | ---------------------------------------------------- |
+| `npm run build` output (`dist/`) | Any static host (cPanel File Manager, Netlify, Vercel, S3…) |
+| `server/` + `node_modules/`      | Any Node host (cPanel “Setup Node.js App”, Render, Railway, Fly…) |
+
+Three pieces make them talk:
+
+1. **`VITE_API_URL`** — set at **build time** on the frontend so it calls the backend instead of its own
+   origin. Example: `VITE_API_URL=https://api.yourdomain.com`. (Leave unset and it behaves exactly as
+   before: same-origin via the dev proxy or `npm start`.)
+2. **`CORS_ORIGIN`** — set on the **backend** to the exact frontend URL(s) it should accept, e.g.
+   `CORS_ORIGIN=https://nefonym.yourdomain.com` (comma-separate more). This also flips the admin/guest
+   cookies to `SameSite=None; Secure` so the browser will send them cross-site.
+3. **HTTPS on the backend URL** — required once cookies are `Secure` (every cPanel/Netlify/Render URL
+   has free SSL). If your backend is stuck on plain http, set `COOKIE_SECURE=false` (admin login then
+   won't persist cross-origin — acceptable for a dev test only).
+
+The WebSocket needs no extra config: the frontend derives `wss://` from `VITE_API_URL` (or you can pin
+`VITE_WS_URL` explicitly) and passes the guest id as `?gid=` so presence works even before the cookie
+round-trip.
+
+### Option A — cPanel: static frontend + Node backend
+
+**Frontend (static):**
+
+1. On any machine: `npm install && VITE_API_URL=https://api.yourdomain.com npm run build`.
+2. Upload the **contents of `dist/`** to your web root (e.g. `public_html/nefonym/` or a subdomain's
+   document root) via **File Manager**.
+
+**Backend (Node app):**
+
+1. Upload the repo (or `git clone` it) somewhere outside the web root, e.g. `nodeapp/nefonym/`, and run
+   `npm install` in it (cPanel → Terminal). You do **not** need `dist/` here.
+2. cPanel → **Setup Node.js App** → Create Application:
+   - Application root: `nodeapp/nefonym`
+   - Startup file: `server/index.mjs`
+   - Application URL: your API subdomain (e.g. `api.yourdomain.com`)
+3. Environment variables for the Node app:
+
+   | Key              | Value                                                                    |
+   | ---------------- | ------------------------------------------------------------------------ |
+   | `NODE_ENV`       | `production`                                                             |
+   | `DATABASE_URL`   | your PostgreSQL connection string                                        |
+   | `JWT_SECRET`     | a long random string                                                     |
+   | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | your admin credentials                                        |
+   | `CORS_ORIGIN`    | `https://nefonym.yourdomain.com` (exact frontend URL)                    |
+
+4. Done. Visit the frontend URL — it talks to the backend through `VITE_API_URL`. Admin login works
+   because both sides are on HTTPS and cookies are `SameSite=None`.
+
+> 📦 **Prefer one cPanel app?** That's still fully supported — see the single-app section above. The
+> only difference is whether `VITE_API_URL`/`CORS_ORIGIN` are set.
+
+### Option B — Any static host + any Node host (Netlify / Vercel + Render / Railway / Fly)
+
+1. **Backend:** deploy the repo to Render/Railway/Fly as a Node service with start command
+   `npm start` (or `node server/index.mjs` with `NODE_ENV=production`). Set the env vars above plus
+   `CORS_ORIGIN`.
+2. **Frontend:** deploy to Netlify/Vercel with build command `npm run build`, output directory `dist`,
+   and environment variable `VITE_API_URL=https://<your-backend-host>`. Point your domain at it.
+3. Add a redirect rule so unknown paths return `index.html` (Netlify: `/* /index.html 200`; Vercel:
+   `rewrites: [{ "source": "/(.*)", "destination": "/index.html" }]`).
+
+### Sanity checklist (separate hosting)
+
+- [ ] Frontend was built **with** `VITE_API_URL` (check the bundle for `https://api.…`)
+- [ ] Backend has `CORS_ORIGIN` set to the exact frontend origin (no trailing slash)
+- [ ] Both URLs are HTTPS
+- [ ] `curl -I -H "Origin: https://your-frontend" https://api.yourdomain.com/api/health` shows
+      `Access-Control-Allow-Origin` matching your frontend
+
+---
+
+## Deploy & push (release workflow)
+
+### 1. Push code to GitHub
+
+```bash
+git status                    # review what changed first
+git add .                     # stages everything; node_modules/, dist/ and .env are already ignored
+git commit -m "Describe the change"
+git push origin main
+```
+
+- **Fresh clone, first push:** set the remote once — `git remote add origin <repo-url>` — then push with
+  `git push -u origin main`.
+- **Never commit secrets.** `.env` is gitignored, so `DATABASE_URL`, `JWT_SECRET` and the admin password
+  stay off GitHub. Keep real values in the host's env UI (or a server-side `.env` you never upload).
+- **`dist/` is gitignored on purpose.** The built frontend is *regenerated* on the server — it is never
+  committed, so a git clone never contains it. That's why every deploy runs `npm run build`.
+
+### 2. Pick a deployment
+
+| You want…                                    | Use this section                          |
+| -------------------------------------------- | ----------------------------------------- |
+| One cPanel app, frontend + backend together  | “Hosting on cPanel” (single app)          |
+| Frontend and backend on different domains    | “Hosting the frontend and backend separately” |
+
+### 3. Ship a new version (cPanel, either setup)
+
+1. Push your changes: `git push origin main`.
+2. On the server, open **Terminal** in the app directory and run:
+
+   ```bash
+   git pull origin main
+   npm install        # pick up any new dependencies
+   npm run build      # regenerate dist/ (required — dist/ is gitignored)
+   ```
+
+3. cPanel → **Setup Node.js App** → **Restart** the app.
+4. Hard-refresh the frontend (Ctrl/Cmd + Shift + R) to drop the old cached bundle.
+
+The loop is always: **change → push → pull → install → build → restart.**
+
+> If you deploy by uploading a zip instead of git, the same rules apply: extract, `npm install`,
+> `npm run build`, restart — and re-upload on every change.
+
+### Deploy checklist
+
+- [ ] `git status` is clean after pushing — nothing important was left unstaged
+- [ ] `.env` is **not** in the repo; secrets live in the host's env UI or a server-side `.env`
+- [ ] After every `git pull` on the server you re-ran `npm install` + `npm run build`
+- [ ] Single-app setup: `dist/` exists in the app root (missing it = blank page / 502)
+- [ ] Separate setup: frontend built with `VITE_API_URL`, backend has `CORS_ORIGIN`, both URLs HTTPS
+- [ ] Node app restarted, browser hard-refreshed
 
 ---
 

@@ -18,6 +18,7 @@ import {
   signAdmin,
   verifyPassword,
   adminCookieOpts,
+  guestCookieOpts,
   ADMIN_COOKIE,
 } from "./auth.mjs";
 
@@ -38,12 +39,7 @@ function resolveGuestId(req, res) {
     if (c && GUEST_RE.test(c)) id = c;
   }
   if (!id) id = crypto.randomUUID();
-  res.cookie(GUEST_COOKIE, id, {
-    httpOnly: true,
-    sameSite: "lax",
-    maxAge: 365 * 24 * 3600 * 1000,
-    path: "/",
-  });
+  res.cookie(GUEST_COOKIE, id, guestCookieOpts);
   return id;
 }
 

@@ -11,6 +11,14 @@ import type {
   VisitRecord,
 } from "./types";
 
+// Base URL for the backend API.
+// - Unset (default): same origin as the frontend. Works in dev (Vite proxy)
+//   and in the single-process production build.
+// - Set when hosting the frontend and backend separately, e.g.:
+//     VITE_API_URL=https://api.yourdomain.com
+// This is a public value (it ships in the browser bundle) — never put secrets here.
+export const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
 const GUEST_KEY = "nefonym_guest_id";
 
 export function getGuestId(): string {
@@ -43,7 +51,7 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   };
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { ...opts, headers, credentials: "include" });
+    res = await fetch(`${API_BASE}/api${path}`, { ...opts, headers, credentials: "include" });
   } catch {
     throw new ApiError("Backend inactive", 0);
   }

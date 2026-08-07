@@ -36,6 +36,7 @@ export default function ChatPage() {
   const stickRef = useRef(true);
   const lastTypingSent = useRef(0);
   const joinedChannel = useRef<number | null>(null);
+  const lastSentName = useRef<string | null>(null);
 
   const activeServer = servers.find((s) => s.id === activeServerId) || null;
 
@@ -108,9 +109,13 @@ export default function ChatPage() {
     };
   }, [activeChannelId]);
 
-  // ws join / leave
+  // ws join — rejoin whenever the socket (re)opens or the channel changes.
+  // No cleanup fn: the joinedChannel guard only resets when the socket drops,
+  // so StrictMode's double-effect and display-name changes don't re-join (which
+  // used to spam join + presence broadcasts and could look like a reconnect loop).
+  const wsOpen = wsStatus === "open";
   useEffect(() => {
-    if (!activeChannelId) return;
+    if (!activeChannelId || !wsOpen) return;
     if (joinedChannel.current === activeChannelId) return;
     joinedChannel.current = activeChannelId;
     chatSocket.send("join", { channelId: activeChannelId, name: name || "Anon" });
@@ -120,10 +125,22 @@ export default function ChatPage() {
       next.delete(activeChannelId);
       return next;
     });
-    return () => {
-      joinedChannel.current = null;
-    };
-  }, [activeChannelId, name]);
+  }, [activeChannelId, wsOpen, name]);
+
+  // socket dropped → forget join + name so the next "open" rejoins cleanly
+  useEffect(() => {
+    if (wsStatus === "open") return;
+    joinedChannel.current = null;
+    lastSentName.current = null;
+  }, [wsStatus]);
+
+  // push display-name changes to the server (updates presence) — only on real changes
+  useEffect(() => {
+    const n = name || "Anon";
+    if (lastSentName.current === n) return;
+    lastSentName.current = n;
+    if (activeChannelId && wsOpen) chatSocket.send("name", { name: n });
+  }, [name, activeChannelId, wsOpen]);
 
   // ws events
   useEffect(() => {

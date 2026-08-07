@@ -49,6 +49,27 @@ app.use(
 app.use(express.json({ limit: "32kb" }));
 app.use(cookieParser());
 
+// CORS for separate frontend hosting. CORS_ORIGIN is a comma-separated list of
+// allowed frontend origins, or "*" (which disables credentialed cookies). When
+// set, the admin/guest cookies also switch to SameSite=None + Secure (auth.mjs).
+const corsOrigins = (process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const allowAllOrigins = corsOrigins.includes("*");
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (corsOrigins.length && origin && (allowAllOrigins || corsOrigins.includes(origin))) {
+    res.setHeader("Access-Control-Allow-Origin", allowAllOrigins ? "*" : origin);
+    if (!allowAllOrigins) res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Guest-Id");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+    res.setHeader("Vary", "Origin");
+  }
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
 const server = http.createServer(app);
 const hub = createHub(server);
 app.use("/api", createRoutes(hub));
@@ -83,10 +104,25 @@ function resolvePort() {
   return Number(process.env.PORT) ? Number(process.env.PORT) + 1 : 3001;
 }
 
-const port = resolvePort();
-server.listen(port, "0.0.0.0", () => {
-  console.log(`[nefonym] API + WebSocket listening on 0.0.0.0:${port} (db: ${getMode()})`);
-});
+// If the preferred port is taken (stale process, another instance), fall back
+// to the next free port instead of crashing — a crash here makes concurrently
+// kill Vite too and the platform/script can loop restarting everything.
+function listen(port, attemptsLeft = 5) {
+  server.once("error", (err) => {
+    if (err && err.code === "EADDRINUSE" && attemptsLeft > 0) {
+      console.warn(`[nefonym] port ${port} is already in use — trying ${port + 1} instead.`);
+      listen(port + 1, attemptsLeft - 1);
+    } else {
+      console.error("[nefonym] failed to bind a port:", err?.message || err);
+      process.exit(1);
+    }
+  });
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`[nefonym] API + WebSocket listening on 0.0.0.0:${port} (db: ${getMode()})`);
+  });
+}
+
+listen(resolvePort());
 
 const shutdown = () => {
   console.log("[nefonym] shutting down…");
