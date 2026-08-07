@@ -251,11 +251,11 @@ export default function ChatPage() {
       {servers.length === 0 ? (
         <div className="flex flex-1 items-center justify-center p-8">
           <div className="card max-w-lg p-10 text-center">
-            <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-accent to-acc2 text-2xl font-black text-base shadow-lg shadow-accent/20">
+            <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-accent text-2xl font-bold text-white shadow-lg shadow-black/30">
               N
             </span>
-            <h1 className="mt-5 text-2xl font-extrabold tracking-tight">
-              Welcome to <span className="grad-text">Nefonym</span>
+            <h1 className="mt-5 text-2xl font-bold tracking-tight text-[#f2f3f5]">
+              Welcome to Nefonym
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-dim">
               The anonymous club is still being set up. No servers exist yet — an admin needs to create one
@@ -281,27 +281,34 @@ export default function ChatPage() {
       )}
 
       <main className="flex min-w-0 flex-1 flex-col">
-        {/* channel header */}
+        {/* channel header — Discord style */}
         {currentChannel && (
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge/60 px-4">
-            <Hash className="h-5 w-5 text-faint" />
-            <span className="text-[15px] font-bold">{currentChannel.name}</span>
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[#26282c] px-4 shadow-[0_1px_0_rgba(0,0,0,0.2)]">
+            <Hash className="h-6 w-6 text-[#80848e]" />
+            <span className="text-[15px] font-semibold text-[#f2f3f5]">{currentChannel.name}</span>
             {currentChannel.topic && (
-              <span className="hidden truncate text-xs text-dim md:block">· {currentChannel.topic}</span>
+              <>
+                <span className="text-[#4e5058]">|</span>
+                <span className="hidden truncate text-[14px] text-dim md:block">{currentChannel.topic}</span>
+              </>
             )}
-            <span className="ml-auto flex items-center gap-1.5 text-xs text-dim">
-              <Users className="h-3.5 w-3.5" />
-              {presence.count} online
+            <span className="ml-auto flex items-center gap-1.5 text-sm text-[#b5bac1]">
+              <span
+                title={wsStatus === "open" ? "Connected" : backendActive ? "Connecting…" : "Backend inactive"}
+                className={`h-2 w-2 rounded-full ${!backendActive ? "bg-danger" : wsStatus === "open" ? "bg-online" : "bg-gold"}`}
+              />
+              <Users className="h-5 w-5" />
+              {presence.count}
             </span>
           </div>
         )}
 
         {/* backend inactive banner */}
         {!backendActive && (
-          <div className="flex items-center gap-2 border-b border-red-500/30 bg-red-500/10 px-4 py-2 text-xs font-semibold text-red-300">
-            <AlertTriangle className="h-4 w-4" />
+          <div className="flex items-center gap-2 border-b border-[#26282c] bg-danger/15 px-4 py-2 text-xs font-semibold text-[#f2f3f5]">
+            <AlertTriangle className="h-4 w-4 text-danger" />
             Backend inactive — you’re viewing an offline shell. Reconnecting automatically…
-            <button onClick={() => void loadServers()} className="ml-auto inline-flex items-center gap-1 rounded-md bg-red-500/20 px-2 py-1 hover:bg-red-500/30">
+            <button onClick={() => void loadServers()} className="ml-auto inline-flex items-center gap-1 rounded-[4px] bg-danger px-2 py-1 text-white hover:bg-[#a12829]">
               <RefreshCw className="h-3 w-3" /> Retry
             </button>
           </div>
@@ -323,7 +330,11 @@ export default function ChatPage() {
 
           {hasMore && (
             <div className="flex justify-center py-2">
-              <button onClick={() => void loadOlder()} className="btn-ghost text-xs" disabled={loadingOlder}>
+              <button
+                onClick={() => void loadOlder()}
+                disabled={loadingOlder}
+                className="rounded-[4px] px-3 py-1 text-sm text-dim transition-colors hover:text-[#dbdee1]"
+              >
                 {loadingOlder ? "Loading…" : "Load earlier messages"}
               </button>
             </div>
@@ -353,7 +364,7 @@ export default function ChatPage() {
 
           {!messages.length && currentChannel && (
             <div className="px-6 py-10 text-sm text-faint">
-              <p className="text-lg font-bold text-ink/80"># {currentChannel.name}</p>
+              <p className="text-lg font-semibold text-[#f2f3f5]"># {currentChannel.name}</p>
               <p className="mt-1">Nothing here yet — say the first word. 🔇</p>
             </div>
           )}
@@ -380,7 +391,7 @@ export default function ChatPage() {
       {!stickRef.current && messages.length > 0 && (
         <button
           onClick={jumpToBottom}
-          className="absolute bottom-24 right-8 z-30 grid h-10 w-10 place-items-center rounded-full border border-edge bg-panel2 text-accent shadow-xl transition hover:scale-105"
+          className="absolute bottom-24 right-8 z-30 grid h-9 w-9 place-items-center rounded-full border border-[#26282c] bg-panel text-[#dbdee1] shadow-xl transition hover:bg-panel2"
           title="Jump to latest"
         >
           <ArrowDown className="h-5 w-5" />

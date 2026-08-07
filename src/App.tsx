@@ -1,7 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AppProvider } from "./lib/store";
 import { chatSocket } from "./lib/socket";
-import TopNav from "./components/TopNav";
 import PaymentAd from "./components/PaymentAd";
 import ChatPage from "./pages/ChatPage";
 import PayPage from "./pages/PayPage";
@@ -16,7 +15,6 @@ export default function App() {
     <AppProvider>
       <BrowserRouter>
         <div className="flex h-full flex-col">
-          <TopNav />
           <main className="relative min-h-0 flex-1 pb-12">
             <Routes>
               <Route path="/" element={<ChatPage />} />

@@ -2,9 +2,10 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 // Freebuff injects PORT for the preview; the Express backend (server/index.mjs)
-// automatically listens on PORT + 1 in dev, and Vite proxies to it.
+// listens on BACKEND_PORT if set, otherwise on PORT + 1 in dev. Vite proxies to
+// whichever port the backend actually chose.
 const port = Number(process.env.PORT) || 5173;
-const backendPort = port + 1;
+const backendPort = Number(process.env.BACKEND_PORT) || port + 1;
 
 export default defineConfig({
   plugins: [react()],

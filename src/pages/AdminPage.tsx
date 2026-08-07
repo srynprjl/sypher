@@ -152,8 +152,8 @@ export default function AdminPage() {
     return (
       <div className="grid min-h-full place-items-center p-6">
         <div className="card w-full max-w-sm p-8">
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-accent to-acc2 shadow-lg shadow-accent/20">
-            <ShieldCheck className="h-7 w-7 text-base" />
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-accent text-white shadow-lg shadow-black/30">
+            <ShieldCheck className="h-7 w-7" />
           </span>
           <h1 className="mt-4 text-center text-xl font-extrabold tracking-tight">Admin console</h1>
           <p className="mt-1 text-center text-xs text-dim">

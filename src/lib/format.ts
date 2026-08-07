@@ -26,6 +26,22 @@ export function formatFull(iso: string): string {
   });
 }
 
+export function discordTime(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return `Today at ${time}`;
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (d.toDateString() === yest.toDateString()) return `Yesterday at ${time}`;
+  const date = d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined,
+  });
+  return `${date} at ${time}`;
+}
+
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
@@ -43,6 +59,14 @@ const GRADIENTS: [string, string][] = [
   ["#fb7185", "#fbbf24"],
   ["#4ade80", "#2dd4bf"],
 ];
+
+// Discord-style solid username color (readable on the dark chat background).
+export function hashColor(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  const hue = h % 360;
+  return `hsl(${hue} 58% 62%)`;
+}
 
 export function hashGradient(name: string): [string, string] {
   let h = 0;

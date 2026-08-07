@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Fingerprint, Globe, MapPin, Monitor, Route } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, ArrowLeft, Fingerprint, Globe, MapPin, Monitor, Route } from "lucide-react";
 import type { TrackingInfo } from "../lib/types";
 import { getMyTracking, recordVisit } from "../lib/api";
 import { formatFull } from "../lib/format";
@@ -20,15 +21,16 @@ export default function MePage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
       <div className="flex items-center gap-3">
-        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-accent to-acc2 shadow-lg shadow-accent/20">
-          <Fingerprint className="h-6 w-6 text-base" />
+        <span className="grid h-12 w-12 place-items-center rounded-full bg-accent text-white shadow-lg shadow-black/30">
+          <Fingerprint className="h-6 w-6" />
         </span>
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight">Your footprint</h1>
-          <p className="text-xs text-dim">
-            Everything this site knows about you — yours alone to see.
-          </p>
+          <h1 className="text-xl font-bold tracking-tight text-[#f2f3f5]">Your footprint</h1>
+          <p className="text-xs text-dim">Everything this site knows about you — yours alone to see.</p>
         </div>
+        <Link to="/" className="btn-ghost ml-auto text-xs">
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to chat
+        </Link>
       </div>
 
       {error && (
