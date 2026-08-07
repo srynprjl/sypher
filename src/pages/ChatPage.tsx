@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, Hash, Loader2, RefreshCw, Users } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, ArrowDown, Hash, Loader2, Plus, RefreshCw, Users } from "lucide-react";
 import type { Message, ServerDetail, ServerInfo } from "../lib/types";
 import { getMessages, getServer, listServers, sendMessage, editMessage, deleteMessage, recordVisit } from "../lib/api";
 import { chatSocket, useSocketStatus } from "../lib/socket";
@@ -23,6 +24,7 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [booted, setBooted] = useState(false); // initial server list settled (loaded or failed)
   const [bootError, setBootError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<{ id: number; display_name: string; content: string } | null>(null);
   const [editing, setEditing] = useState<{ id: number; content: string } | null>(null);
@@ -54,6 +56,8 @@ export default function ChatPage() {
       setActiveServerId((cur) => cur ?? data[0]?.id ?? null);
     } catch {
       setBootError("Could not reach the backend.");
+    } finally {
+      setBooted(true);
     }
   }, []);
 
@@ -253,7 +257,10 @@ export default function ChatPage() {
 
   const currentChannel = serverDetail?.channels.find((c) => c.id === activeChannelId) || null;
 
-  if (servers.length === 0 && !bootError) {
+  // Spinner only while the initial server list is still in flight. A successful
+  // empty response (fresh install: no servers yet) must NOT keep spinning — it
+  // falls through to the "Welcome" empty state below.
+  if (!booted && !bootError) {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-accent" />
@@ -278,8 +285,16 @@ export default function ChatPage() {
               The anonymous club is still being set up. No servers exist yet — an admin needs to create one
               (with channels and message settings) to get the party started.
             </p>
+            {isAdmin && !bootError && (
+              <Link
+                to="/admin"
+                className="btn-primary mt-5 inline-flex items-center justify-center gap-2"
+              >
+                <Plus className="h-4 w-4" /> Create the first server
+              </Link>
+            )}
             <p className="mt-4 text-xs text-faint">
-              {bootError ? `⚠ ${bootError}` : "Everyone else can chat instantly — no account needed."}
+              {bootError ? `⚠ ${bootError}` : isAdmin ? "Then come back here to open it." : "Check back soon — the party will start any minute."}
             </p>
           </div>
         </div>
