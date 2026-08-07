@@ -3,7 +3,12 @@
 //   BACKEND_PORT set       -> that port
 //   NODE_ENV=production    -> PORT (cPanel / host injects it) or 3001
 //   otherwise (dev)        -> PORT + 1 (Vite takes PORT and proxies /api + /ws here)
-import "dotenv/config";
+import dotenv from "dotenv";
+// Load .env, then .env.local with .env.local winning — matching Vite's
+// convention and the file Freebuff's env tooling writes. Whichever file holds
+// DATABASE_URL (or the other backend vars), the server sees it.
+dotenv.config();
+dotenv.config({ path: ".env.local", override: true });
 import http from "node:http";
 import path from "node:path";
 import fs from "node:fs";
@@ -99,9 +104,24 @@ app.use((err, req, res, next) => {
 });
 
 function resolvePort() {
-  if (process.env.BACKEND_PORT) return Number(process.env.BACKEND_PORT);
-  if (process.env.NODE_ENV === "production") return Number(process.env.PORT) || 3001;
-  return Number(process.env.PORT) ? Number(process.env.PORT) + 1 : 3001;
+  if (process.env.BACKEND_PORT) return { port: Number(process.env.BACKEND_PORT), why: "BACKEND_PORT" };
+  // Production is when a built frontend exists (dist/) — Passenger/cPanel injects
+  // PORT and routes to it. Treating PORT+dist as production fixes the silent
+  // 502 when NODE_ENV isn't set in the cPanel env UI (a very common oversight,
+  // since the startup file is server/index.mjs rather than `npm start`).
+  const prod =
+    process.env.NODE_ENV === "production" ||
+    (process.env.PORT && fs.existsSync(dist));
+  if (prod) {
+    return {
+      port: Number(process.env.PORT) || 3001,
+      why: process.env.NODE_ENV === "production" ? "NODE_ENV=production" : "PORT set + dist/ present",
+    };
+  }
+  return {
+    port: Number(process.env.PORT) ? Number(process.env.PORT) + 1 : 3001,
+    why: "dev (PORT+1, Vite proxies /api + /ws)",
+  };
 }
 
 // If the preferred port is taken (stale process, another instance), fall back
@@ -118,11 +138,12 @@ function listen(port, attemptsLeft = 5) {
     }
   });
   server.listen(port, "0.0.0.0", () => {
-    console.log(`[nefonym] API + WebSocket listening on 0.0.0.0:${port} (db: ${getMode()})`);
+    console.log(`[nefonym] API + WebSocket listening on 0.0.0.0:${port} (db: ${getMode()}) [port rule: ${portWhy}]`);
   });
 }
 
-listen(resolvePort());
+const { port: startPort, why: portWhy } = resolvePort();
+listen(startPort);
 
 const shutdown = () => {
   console.log("[nefonym] shutting down…");

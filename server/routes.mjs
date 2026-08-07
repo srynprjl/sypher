@@ -82,7 +82,13 @@ export function createRoutes(hub) {
 
   // Health — used by the frontend to detect "backend inactive".
   router.get("/health", (req, res) => {
-    res.json({ ok: true, db: getMode(), name: "nefonym", time: Date.now() });
+    res.json({
+      ok: true,
+      db: getMode(), // "postgres" = connected & tables ensured | "memory" = demo mode
+      dbError: db.getDbError(), // why the DB connection failed (null if fine)
+      name: "nefonym",
+      time: Date.now(),
+    });
   });
 
   // ── Public: servers & channels ──

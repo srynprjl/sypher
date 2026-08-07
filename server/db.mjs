@@ -13,6 +13,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let pool = null;
 let mode = "memory";
+let dbError = null; // set when DATABASE_URL is provided but the connection failed
+
+export const getDbError = () => dbError;
 let sequence = { servers: 0, channels: 0, messages: 0, admins: 0, payments: 0, visits: 0 };
 const memory = {
   servers: [],
@@ -93,12 +96,16 @@ export async function initDb() {
       });
       await pool.query("SELECT 1");
       const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-      await runMigration(schema);
+      await runMigration(schema); // CREATE TABLE IF NOT EXISTS — tables are auto-created here
       mode = "postgres";
-      console.log("[db] Connected to PostgreSQL");
+      console.log("[db] Connected to PostgreSQL — schema applied (tables ensured).");
       return;
     } catch (err) {
-      console.warn("[db] PostgreSQL unavailable — using in-memory demo store:", err.message);
+      dbError = err.message;
+      console.error("[db] ⚠ DATABASE_URL is set but the PostgreSQL connection FAILED.");
+      console.error("[db]    Reason:", err.message);
+      console.error("[db]    No tables were created. Falling back to in-memory demo mode.");
+      console.error("[db]    Fix: verify host/port/db-name/user/password and that the DB is reachable, then restart.");
     }
   } else {
     console.log("[db] No DATABASE_URL — using in-memory demo store (persistent to data/db.json).");

@@ -49,6 +49,11 @@ npm run dev        # Vite on :3000, API+WS on :3001 (proxied)
 - If `DATABASE_URL` is missing/unreachable the server falls back to an **in-memory store** (demo mode —
   everything works, and data **survives restarts** via a gitignored `data/db.json`; delete that file to
   reset). Set `DATABASE_URL` for a real PostgreSQL backend.
+- **Tables are created automatically** the first time the app boots with a reachable `DATABASE_URL`
+  (`server/schema.sql` runs `CREATE TABLE IF NOT EXISTS` — no manual migration, ever). The boot log says
+  `Connected to PostgreSQL — schema applied`. You can also open `/api/health` — `"db": "postgres"` means
+  connected (tables exist), `"db": "memory"` means demo mode. The server loads backend vars from either
+  `.env` **or** `.env.local` (`.env.local` wins, matching Vite's convention).
 
 ### Environment variables
 
@@ -149,10 +154,26 @@ cPanel runs Node apps through **“Setup Node.js App”** (Passenger). Steps:
 
 ### Troubleshooting (cPanel)
 
+**First: run the diagnostic on the server.** In cPanel → **Terminal**, inside the app directory:
+
+```bash
+cd ~/nodeapp/nefonym   # or wherever your Application root is
+node scripts/cpanel-check.mjs
+```
+
+It prints PASS/FAIL for everything that matters (Node version, `dist/` presence, env vars — **without
+showing their values** —, the port the server will bind, and PostgreSQL connectivity) and tells you
+exactly what to fix.
+
 - **Blank page / 502:** make sure `server/index.mjs` is the startup file and that `npm run build` output
   (`dist/`) exists in the app root.
-- **“PostgreSQL unavailable — using in-memory demo store”** in the app logs: the `DATABASE_URL` is wrong,
-  or the DB user lacks privileges. Fix and restart the app.
+- **Wrong port / 502:** the server binds the port Passenger routes to when it sees a built `dist/` (or
+  `NODE_ENV=production`). If it still binds the wrong port, your `dist/` may be missing — build it with
+  `npm run build` inside the app dir, then restart.
+- **“DATABASE_URL is set but the PostgreSQL connection FAILED”** in the app logs: the connection string is
+  wrong (host/port/db-name/user/password), the DB user lacks privileges, or the DB is unreachable. **No
+  tables are created until it connects** — fix it and restart. Success looks like `[db] Connected to
+  PostgreSQL — schema applied`. `/api/health` also reports the failure reason as `dbError`.
 - **Ports:** cPanel/Passenger injects `PORT` automatically — don’t set it manually unless you know what
   you’re doing.
 - **HTTPS:** if your site is behind http (not https), admin cookies still work (sameSite=lax); prefer
