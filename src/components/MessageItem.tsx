@@ -91,7 +91,10 @@ export default function MessageItem({
   onEdit,
   onDelete,
 }: Props) {
-  const nameColor = hashColor(m.display_name);
+  // Color keyed on the sender id, not the display name: every anon is named
+  // "Anon", so name hashing would give them all one color. sender_id is
+  // unique per guest/user, so each chatter gets their own stable color.
+  const nameColor = hashColor(m.sender_id);
   const canEdit = m.mine || isAdmin;
   const canDelete = m.mine || isAdmin;
 
@@ -130,7 +133,7 @@ export default function MessageItem({
       {isGroupStart ? (
         <span
           className="mt-0.5 grid h-8 w-8 shrink-0 select-none place-items-center rounded-xl text-[11px] font-bold text-white shadow-md"
-          style={{ background: hashSolid(m.display_name) }}
+          style={{ background: hashSolid(m.sender_id) }}
         >
           {initials(m.display_name)}
         </span>
@@ -163,11 +166,11 @@ export default function MessageItem({
           <div className="mt-0.5 flex items-center gap-1.5 border-l-2 border-accent/50 pl-2 text-xs leading-4">
             <span
               className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-md text-[6px] font-bold text-white"
-              style={{ background: hashSolid(m.reply.display_name) }}
+              style={{ background: hashSolid(m.reply.sender_id) }}
             >
               {initials(m.reply.display_name).slice(0, 1)}
             </span>
-            <span className="font-medium" style={{ color: hashColor(m.reply.display_name) }}>
+            <span className="font-medium" style={{ color: hashColor(m.reply.sender_id) }}>
               {m.reply.display_name}
             </span>
             <span className="min-w-0 truncate text-dim"> {m.reply.content}</span>

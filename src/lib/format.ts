@@ -30,17 +30,32 @@ export function initials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-// Discord-style solid username color (readable on the dark chat background).
-export function hashColor(name: string): string {
+// Murmur-style finalizer: spreads tiny input differences (e.g. "u:1" vs
+// "u:2") across the whole output range so consecutive ids get very different
+// colors instead of near-identical hues.
+function mix32(h: number): number {
+  h ^= h >>> 16;
+  h = (h * 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = (h * 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+// Stable per-identity hue. Key on the SENDER ID (guest uuid or "u:<id>"), not
+// the display name — every anonymous chatter is named "Anon", so name hashing
+// would give them all the same color. sender_id is unique per person, so each
+// anon gets their own stable color while each account keeps one.
+export function hashColor(seed: string): string {
   let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  const hue = h % 360;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  const hue = mix32(h) % 360;
   return `hsl(${hue} 58% 62%)`;
 }
 
 // Flat avatar palette — solid fills, no gradients (the design language is
-// flat: surfaces are solid fills + hairline borders). Hashed by name so each
-// person keeps one stable color across the app.
+// flat: surfaces are solid fills + hairline borders). Keyed by sender id so
+// each person keeps one stable avatar color (see hashColor).
 const AVATAR_COLORS = [
   "#f97316",
   "#f59e0b",
@@ -56,10 +71,10 @@ const AVATAR_COLORS = [
   "#14b8a6",
 ];
 
-export function hashSolid(name: string): string {
+export function hashSolid(seed: string): string {
   let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[mix32(h) % AVATAR_COLORS.length];
 }
 
 // Parse a cooldown-seconds input (string or number). Unlike `Number(x) || 5`,

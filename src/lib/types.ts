@@ -38,6 +38,7 @@ export interface ChannelInfo {
 
 export interface ReplySnapshot {
   id: number;
+  sender_id: string;
   display_name: string;
   is_anon: boolean;
   content: string;

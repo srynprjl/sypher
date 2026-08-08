@@ -42,6 +42,7 @@ export async function hydrateReplies(msgs, identityId) {
       pm.reply = parent
         ? {
             id: parent.id,
+            sender_id: parent.sender_id,
             display_name: parent.display_name,
             is_anon: Boolean(parent.is_anon),
             content: decryptText(parent.content_enc) ?? parent.content,
