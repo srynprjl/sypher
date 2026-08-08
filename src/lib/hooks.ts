@@ -165,11 +165,6 @@ export const useDeleteMessageMutation = () =>
     onSuccess: (_ok, vars) => removeMessageFromCache(vars.channelId, vars.id),
   });
 
-export const useUploadMutation = () =>
-  useMutation({
-    mutationFn: ({ file, channelId }: { file: File; channelId: number }) => api.uploadFile(file, channelId),
-  });
-
 // ── direct messages ─────────────────────────────────────────────────
 
 export const useDmConversationsQuery = () =>
