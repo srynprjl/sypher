@@ -56,6 +56,23 @@ check("dist/index.html present (frontend shell)", fs.existsSync(distHtml),
 check("dist/server/server.js present (SSR build)", fs.existsSync(distSsr),
   "if missing, run `npm install && npm run build` — WITHOUT it the client cannot hydrate and the page renders blank");
 
+// 2.5 SSR runtime externals — the built server imports these directly, so a
+// stale/incomplete node_modules (e.g. installed from the old pnpm-lock.yaml)
+// crashes with ERR_MODULE_NOT_FOUND at boot -> Passenger 503.
+const externals = [
+  "h3-v2",
+  "seroval",
+  "react",
+  "@tanstack/history",
+  "@tanstack/react-router",
+  "@tanstack/router-core",
+];
+for (const pkg of externals) {
+  const ok = fs.existsSync(path.join(ROOT, "node_modules", pkg, "package.json"));
+  check(`node_modules resolves ${pkg} (SSR runtime dep)`, ok,
+    ok ? "" : "run `rm -rf node_modules && npm install` (delete the stale pnpm-lock.yaml first)");
+}
+
 // 3. Env presence (names only — never print values)
 const has = (k) => process.env[k] !== undefined && process.env[k] !== "";
 check("NODE_ENV is production", has("NODE_ENV") && process.env.NODE_ENV === "production",
