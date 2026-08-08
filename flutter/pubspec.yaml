@@ -1,0 +1,25 @@
+name: sypher_flutter
+description: "Sypher — anonymous voice & text rooms. Material 3 mobile/desktop client for the same backend as the web app."
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  emoji_picker_flutter: ^4.5.3
+  flutter:
+    sdk: flutter
+  # REST calls (the web app uses fetch; here we use http with a tiny cookie jar).
+  http: ^1.2.0
+  # Realtime events (presence, new messages, typing) — the same /ws protocol.
+  shared_preferences: ^2.5.5
+  web_socket_channel: ^3.0.0
+
+dev_dependencies:
+  flutter_lints: ^4.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

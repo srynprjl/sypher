@@ -1,8 +1,15 @@
+// Global app state, now backed by TanStack Query:
+//   - health  → useHealthQuery (polled by the query's refetchInterval)
+//   - user    → useMeQuery (invalidated on login/logout)
+// The context exposes the same shape as before so components didn't have to
+// change; the data simply flows through the shared query cache now.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { HealthInfo, UserMe } from "./types";
-import { getGuestId, getHealth, userMe } from "./api";
+import { getGuestId } from "./api";
+import { queryClient } from "./query";
+import { useHealthQuery, useMeQuery } from "./hooks";
 
-const NAME_KEY = "nefonym_name";
+const NAME_KEY = "sypher_name";
 
 interface AppState {
   health: HealthInfo | null;
@@ -19,8 +26,8 @@ interface AppState {
 const Ctx = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [health, setHealth] = useState<HealthInfo | null>(null);
-  const [user, setUser] = useState<UserMe | null>(null);
+  const healthQuery = useHealthQuery();
+  const meQuery = useMeQuery();
   const [name, setNameState] = useState<string>(() => {
     try {
       return localStorage.getItem(NAME_KEY) || "";
@@ -29,37 +36,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   });
 
+  const health = healthQuery.data ?? null;
   const backendActive = Boolean(health?.ok);
-  const isLoggedIn = Boolean(user);
+  const user = meQuery.data ?? null;
+  const isLoggedIn = Boolean(user && user.username);
   const isAdmin = user?.role === "admin";
 
-  useEffect(() => {
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const h = await getHealth();
-        if (!cancelled) setHealth(h);
-      } catch {
-        if (!cancelled) setHealth(null);
-      }
-    };
-    poll();
-    const t = setInterval(poll, 8000);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-  }, []);
-
+  // "Am I logged in?" re-check on demand (after auth mutations).
   const refreshUser = useCallback(() => {
-    userMe()
-      .then((me) => setUser(me && me.username ? me : null))
-      .catch(() => setUser(null));
+    void queryClient.invalidateQueries({ queryKey: ["me"] });
   }, []);
-
-  useEffect(() => {
-    refreshUser();
-  }, [refreshUser]);
 
   const setName = useCallback((n: string) => {
     setNameState(n);
@@ -69,6 +55,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
   }, []);
+
+  // If a stored name exists but the me query hasn't loaded yet, keep name as-is.
+  useEffect(() => {
+    if (!meQuery.isFetched) return;
+    // Logged-in users always present as their account username.
+    if (meQuery.data?.username) setNameState(meQuery.data.username);
+  }, [meQuery.isFetched, meQuery.data]);
 
   const value = useMemo<AppState>(
     () => ({

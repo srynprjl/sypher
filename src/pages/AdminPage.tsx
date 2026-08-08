@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "@tanstack/react-router";
 import {
   Activity,
-  CreditCard,
   Globe,
   Hash,
   LayoutDashboard,
@@ -15,13 +14,12 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import type { ChannelInfo, PaymentRecord, ServerInfo, ServerVisibility, Stats, VisitRecord } from "../lib/types";
+import type { ChannelInfo, ServerInfo, ServerVisibility, Stats, VisitRecord } from "../lib/types";
 import {
   adminCreateChannel,
   adminCreateServer,
   adminDeleteChannel,
   adminDeleteServer,
-  adminPayments,
   adminStats,
   adminUpdateChannel,
   adminUpdateServer,
@@ -35,22 +33,17 @@ import {
 } from "../lib/api";
 import { useApp } from "../lib/store";
 import { clampCooldown, formatFull } from "../lib/format";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
 
-type Tab = "servers" | "channels" | "messages" | "payments" | "visits";
+type Tab = "servers" | "channels" | "messages" | "visits";
 
 const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "servers", label: "Servers", icon: LayoutDashboard },
   { id: "channels", label: "Channels", icon: Hash },
   { id: "messages", label: "Messages", icon: MessageSquare },
-  { id: "payments", label: "Payments", icon: CreditCard },
   { id: "visits", label: "Footprints", icon: Users },
 ];
-
-const VIS_LABEL: Record<ServerVisibility, string> = {
-  all: "Broadcast (everyone)",
-  public: "Public (directory)",
-  link: "Link only",
-};
 
 export default function AdminPage() {
   const { user, isAdmin, refreshUser } = useApp();
@@ -65,7 +58,6 @@ export default function AdminPage() {
   const [channelServerId, setChannelServerId] = useState<string | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [msgChannelId, setMsgChannelId] = useState<number | null>(null);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [visits, setVisits] = useState<VisitRecord[]>([]);
   const [allChannels, setAllChannels] = useState<Map<string, ChannelInfo[]>>(new Map());
 
@@ -123,11 +115,6 @@ export default function AdminPage() {
   }, [isAdmin, tab, msgChannelId]);
 
   useEffect(() => {
-    if (!isAdmin || tab !== "payments") return;
-    void adminPayments().then(setPayments).catch(() => setMsg("Failed to load payments."));
-  }, [isAdmin, tab]);
-
-  useEffect(() => {
     if (!isAdmin || tab !== "visits") return;
     void adminVisits().then(setVisits).catch(() => setMsg("Failed to load visits."));
   }, [isAdmin, tab]);
@@ -152,7 +139,7 @@ export default function AdminPage() {
     return (
       <div className="grid min-h-full place-items-center p-6">
         <div className="card w-full max-w-sm animate-fadeUp p-8">
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-accent to-cyanx text-white shadow-glow">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent text-white">
             <ShieldCheck className="h-7 w-7" />
           </span>
           <h1 className="font-display mt-4 text-center text-xl font-bold tracking-tight">Admin console</h1>
@@ -161,9 +148,8 @@ export default function AdminPage() {
             <code className="rounded bg-white/10 px-1 font-mono text-[10px]">admin</code> role.
           </p>
           <div className="mt-5 space-y-3">
-            <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" autoComplete="username" />
-            <input
-              className="input"
+            <Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" autoComplete="username" />
+            <Input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -172,9 +158,9 @@ export default function AdminPage() {
               onKeyDown={(e) => e.key === "Enter" && void handleLogin()}
             />
             {loginError && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{loginError}</p>}
-            <button onClick={() => void handleLogin()} className="btn-primary w-full">
+            <Button onClick={() => void handleLogin()} className="w-full">
               Log in
-            </button>
+            </Button>
             <p className="text-center text-xs text-faint">
               Not an admin? <Link to="/" className="font-semibold text-accent hover:underline">Back to chat</Link>
             </p>
@@ -202,60 +188,75 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col px-4 py-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display flex items-center gap-2 text-xl font-bold tracking-tight">
-          <ShieldCheck className="h-6 w-6 text-accent" /> Admin console
+    <div className="flex h-full min-h-0 flex-col">
+      {/* dashboard top bar — live stat chips + account */}
+      <header className="panel-glass mx-2 mt-2 flex h-12 shrink-0 items-center gap-3 rounded-2xl px-3 sm:px-4">
+        <h1 className="font-display flex shrink-0 items-center gap-2 text-base font-bold tracking-tight">
+          <ShieldCheck className="h-5 w-5 text-accent" /> Admin console
         </h1>
         {stats && (
-          <span className="pill">
-            <Activity className="h-3 w-3 text-accent" />
-            {stats.servers} servers · {stats.channels} channels · {stats.messages} messages · {stats.payments} payments · {stats.users} users
-          </span>
+          <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto lg:flex">
+            <StatChip icon={LayoutDashboard} label="servers" value={stats.servers} />
+            <StatChip icon={Hash} label="channels" value={stats.channels} />
+            <StatChip icon={MessageSquare} label="messages" value={stats.messages} />
+            <StatChip icon={Users} label="users" value={stats.users} />
+          </div>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <span className="hidden text-xs text-dim sm:block">Signed in as @{user.username}</span>
           <Link to="/" className="btn-ghost text-xs">← Back to chat</Link>
-          <button onClick={() => void handleLogout()} className="btn-ghost text-xs">
+          <Button variant="ghost" size="sm" onClick={() => void handleLogout()}>
             <LogOut className="h-3.5 w-3.5" /> Logout
-          </button>
+          </Button>
         </div>
-      </div>
+      </header>
 
-      <div className="mt-4 flex flex-wrap gap-1.5">
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => setTab(id)}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
-              tab === id ? "bg-accent/15 text-accent shadow-glowSm" : "text-dim hover:bg-white/5 hover:text-ink"
-            }`}
-          >
-            <Icon className="h-4 w-4" /> {label}
-          </button>
-        ))}
-      </div>
+      {/* full-page layout: left rail + scrolling content */}
+      <div className="flex min-h-0 flex-1 gap-2 p-2">
+        <aside className="panel-glass flex w-44 shrink-0 flex-col overflow-hidden sm:w-52">
+          <nav className="flex flex-col gap-1 p-2">
+            {TABS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+                  tab === id ? "bg-accent/15 font-semibold text-accent" : "text-dim hover:bg-panel2 hover:text-ink"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" /> {label}
+              </button>
+            ))}
+          </nav>
+          <div className="mt-auto border-t border-edge/60 p-3">
+            <p className="flex items-center gap-1.5 text-[11px] text-faint">
+              <Activity className="h-3.5 w-3.5 text-accent" />
+              {stats ? `${stats.servers} servers · ${stats.messages} messages` : "loading stats…"}
+            </p>
+            <p className="mt-1 text-[11px] text-faint">Everything here is role-gated to admins.</p>
+          </div>
+        </aside>
 
-      {msg && <p className="mt-3 rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{msg}</p>}
+        <div className="min-w-0 flex-1 overflow-y-auto pr-1">
+          {msg && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{msg}</p>}
 
-      {/* ── Servers tab ── */}
-      {tab === "servers" && (
-        <div className="mt-4 space-y-4">
+        {/* ── Servers tab ── */}
+        {tab === "servers" && (
+        <div className="space-y-4">
           <div className="card p-5">
             <h2 className="font-display mb-3 flex items-center gap-2 text-sm font-bold">
               <Plus className="h-4 w-4 text-accent" /> New server
             </h2>
             <div className="grid gap-3 md:grid-cols-2">
-              <input className="input" placeholder="Server name" maxLength={60} value={newServer.name} onChange={(e) => setNewServer({ ...newServer, name: e.target.value })} />
-              <input className="input" placeholder="Description (optional)" maxLength={240} value={newServer.description} onChange={(e) => setNewServer({ ...newServer, description: e.target.value })} />
-              <input className="input md:col-span-2" placeholder="Welcome message (optional)" maxLength={400} value={newServer.welcome} onChange={(e) => setNewServer({ ...newServer, welcome: e.target.value })} />
+              <Input placeholder="Server name" maxLength={60} value={newServer.name} onChange={(e) => setNewServer({ ...newServer, name: e.target.value })} />
+              <Input placeholder="Description (optional)" maxLength={240} value={newServer.description} onChange={(e) => setNewServer({ ...newServer, description: e.target.value })} />
+              <Input className="md:col-span-2" placeholder="Welcome message (optional)" maxLength={400} value={newServer.welcome} onChange={(e) => setNewServer({ ...newServer, welcome: e.target.value })} />
               <div className="flex flex-wrap items-center gap-2 md:col-span-2">
                 <label className="text-xs font-semibold text-dim">Cooldown (s):</label>
-                <input
+                <Input
                   type="number"
                   min={0}
                   max={120}
-                  className="input w-28"
+                  className="w-28"
                   value={newServer.cooldown}
                   onChange={(e) => setNewServer({ ...newServer, cooldown: e.target.value })}
                 />
@@ -269,8 +270,7 @@ export default function AdminPage() {
                   <option value="public">Public — in the directory</option>
                   <option value="link">Link only</option>
                 </select>
-                <button
-                  className="btn-primary"
+                <Button
                   onClick={async () => {
                     if (!newServer.name.trim()) return setMsg("Give the server a name.");
                     setMsg("");
@@ -286,7 +286,7 @@ export default function AdminPage() {
                   }}
                 >
                   Create server
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -294,7 +294,7 @@ export default function AdminPage() {
           <div className="space-y-3">
             {servers.map((s) => (
               <div key={s.id} className="card flex flex-wrap items-center gap-3 p-4">
-                <span className="grid h-10 w-10 place-items-center rounded-xl font-bold text-base" style={{ background: `linear-gradient(135deg, ${s.icon_color}, #22d3ee)` }}>
+                <span className="grid h-10 w-10 place-items-center rounded-xl font-bold text-base" style={{ background: s.icon_color }}>
                   {s.name.slice(0, 2).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -303,11 +303,11 @@ export default function AdminPage() {
                 </div>
                 <label className="flex items-center gap-2 text-xs text-dim">
                   Cooldown
-                  <input
+                  <Input
                     type="number"
                     min={0}
                     max={120}
-                    className="input w-20 !py-1.5"
+                    className="w-20 !py-1.5"
                     defaultValue={s.cooldown_seconds}
                     onBlur={(e) => {
                       const v = clampCooldown(e.target.value);
@@ -328,8 +328,9 @@ export default function AdminPage() {
                   <option value="public">Public</option>
                   <option value="link">Link only</option>
                 </select>
-                <button
-                  className="btn-ghost !px-2.5"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   title="Rename"
                   onClick={() => {
                     const n = window.prompt("Rename server", s.name);
@@ -337,9 +338,10 @@ export default function AdminPage() {
                   }}
                 >
                   <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  className="btn-ghost !px-2.5"
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
                   title="Edit welcome message"
                   onClick={() => {
                     const w = window.prompt("Welcome message", s.welcome_text || "");
@@ -347,26 +349,27 @@ export default function AdminPage() {
                   }}
                 >
                   <MessageSquare className="h-4 w-4" />
-                </button>
-                <button
-                  className="btn-danger"
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
                   onClick={() => {
                     if (window.confirm(`Delete "${s.name}" and all its channels/messages?`))
                       void adminDeleteServer(s.id).then(loadAll);
                   }}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               </div>
             ))}
             {servers.length === 0 && <p className="text-sm text-faint">No servers yet. Create the first one above.</p>}
           </div>
         </div>
-      )}
+        )}
 
-      {/* ── Channels tab ── */}
-      {tab === "channels" && (
-        <div className="mt-4 space-y-4">
+        {/* ── Channels tab ── */}
+        {tab === "channels" && (
+        <div className="space-y-4">
           <div className="card p-5">
             <h2 className="font-display mb-3 flex items-center gap-2 text-sm font-bold">
               <Plus className="h-4 w-4 text-accent" /> New channel
@@ -379,10 +382,9 @@ export default function AdminPage() {
                   </option>
                 ))}
               </select>
-              <input className="input flex-1" placeholder="Channel name" maxLength={60} value={newChannel.name} onChange={(e) => setNewChannel({ ...newChannel, name: e.target.value })} />
-              <input className="input flex-1" placeholder="Topic (optional)" maxLength={160} value={newChannel.topic} onChange={(e) => setNewChannel({ ...newChannel, topic: e.target.value })} />
-              <button
-                className="btn-primary"
+              <Input className="flex-1" placeholder="Channel name" maxLength={60} value={newChannel.name} onChange={(e) => setNewChannel({ ...newChannel, name: e.target.value })} />
+              <Input className="flex-1" placeholder="Topic (optional)" maxLength={160} value={newChannel.topic} onChange={(e) => setNewChannel({ ...newChannel, topic: e.target.value })} />
+              <Button
                 onClick={async () => {
                   if (!channelServerId) return setMsg("Pick a server first.");
                   if (!newChannel.name.trim()) return setMsg("Give the channel a name.");
@@ -393,7 +395,7 @@ export default function AdminPage() {
                 }}
               >
                 Create channel
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -404,8 +406,9 @@ export default function AdminPage() {
                 <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
                   {c.name} <span className="font-normal text-faint">{c.topic ? `— ${c.topic}` : ""}</span>
                 </p>
-                <button
-                  className="btn-ghost !px-2.5"
+                <Button
+                  variant="ghost"
+                  size="icon"
                   title="Rename"
                   onClick={() => {
                     const n = window.prompt("Rename channel", c.name);
@@ -413,26 +416,27 @@ export default function AdminPage() {
                   }}
                 >
                   <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  className="btn-danger"
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
                   onClick={() => {
                     if (window.confirm(`Delete #${c.name} and its messages?`))
                       void adminDeleteChannel(c.id).then(loadChannelData);
                   }}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               </div>
             ))}
             {channels.length === 0 && <p className="text-sm text-faint">No channels in this server yet.</p>}
           </div>
         </div>
-      )}
+        )}
 
-      {/* ── Messages tab ── */}
-      {tab === "messages" && (
-        <div className="mt-4 space-y-3">
+        {/* ── Messages tab ── */}
+        {tab === "messages" && (
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <span className="label">Moderate</span>
             <select className="input w-auto" value={msgChannelId ?? ""} onChange={(e) => setMsgChannelId(Number(e.target.value))}>
@@ -467,47 +471,25 @@ export default function AdminPage() {
                   </p>
                   <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap break-words text-[13px] text-ink/85">{m.content}</p>
                 </div>
-                <button
-                  className="btn-danger"
+                <Button
+                  variant="destructive"
+                  size="sm"
                   onClick={() => {
                     if (window.confirm("Delete this message?")) void deleteMessage(m.id).then(() => setMessages((prev) => prev.filter((x) => x.id !== m.id)));
                   }}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               </div>
             ))}
             {messages.length === 0 && <p className="text-sm text-faint">Pick a channel to moderate its messages.</p>}
           </div>
         </div>
-      )}
+        )}
 
-      {/* ── Payments tab ── */}
-      {tab === "payments" && (
-        <div className="mt-4 space-y-2">
-          {payments.map((p) => (
-            <div key={p.id} className="card flex flex-wrap items-center gap-3 p-3.5">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-gold to-orange-500 text-white">
-                <CreditCard className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-ink">
-                  {p.name} <span className="font-normal text-dim">· {p.email || "no email"}</span>
-                </p>
-                <p className="text-xs text-dim">
-                  {p.plan} · ${(p.amount / 100).toFixed(2)} · {p.card_brand.toUpperCase()} •••• {p.card_last4} · {formatFull(p.created_at)}
-                </p>
-              </div>
-              <span className="pill text-online">{p.status}</span>
-            </div>
-          ))}
-          {payments.length === 0 && <p className="text-sm text-faint">No payments yet.</p>}
-        </div>
-      )}
-
-      {/* ── Visits tab ── */}
-      {tab === "visits" && (
-        <div className="mt-4 space-y-2">
+        {/* ── Visits tab ── */}
+        {tab === "visits" && (
+        <div className="space-y-2">
           {visits.map((v) => (
             <div key={v.id} className="card flex flex-wrap items-center gap-3 p-3.5">
               <Globe className="h-4 w-4 shrink-0 text-faint" />
@@ -526,7 +508,18 @@ export default function AdminPage() {
           ))}
           {visits.length === 0 && <p className="text-sm text-faint">No visits logged yet.</p>}
         </div>
-      )}
+        )}
+        </div>
+      </div>
     </div>
+  );
+}
+
+// Small stat chip for the dashboard top bar.
+function StatChip({ icon: Icon, label, value }: { icon: typeof LayoutDashboard; label: string; value: number }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-edge/60 bg-void/40 px-2.5 py-1 text-xs text-dim">
+      <Icon className="h-3.5 w-3.5 text-accent" /> {value} {label}
+    </span>
   );
 }

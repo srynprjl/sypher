@@ -1,4 +1,4 @@
-// Nefonym server entry — Express API + WebSocket hub.
+// Sypher server entry — Express API + WebSocket hub.
 // Port resolution:
 //   BACKEND_PORT set       -> that port
 //   NODE_ENV=production    -> PORT (cPanel / host injects it) or 3001
@@ -16,9 +16,10 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
-import { initDb, getMode, findUser, createUser } from "./db.mjs";
+import { initDb, getMode } from "./db/index.mjs";
+import { findUser, createUser } from "./db/users.mjs";
 import { hashPassword } from "./auth.mjs";
-import { createRoutes } from "./routes.mjs";
+import { createRoutes } from "./routes/index.mjs";
 import { createHub } from "./ws.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -68,7 +69,7 @@ app.use((req, res, next) => {
   if (corsOrigins.length && origin && (allowAllOrigins || corsOrigins.includes(origin))) {
     res.setHeader("Access-Control-Allow-Origin", allowAllOrigins ? "*" : origin);
     if (!allowAllOrigins) res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Guest-Id");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Guest-Id, X-CSRF-Token");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     res.setHeader("Vary", "Origin");
   }
@@ -92,7 +93,7 @@ if (fs.existsSync(dist)) {
     res
       .status(200)
       .type("text/plain")
-      .send("Nefonym API is running. Frontend is served by the Vite dev server in development.");
+      .send("Sypher API is running. Frontend is served by the Vite dev server in development.");
   });
 }
 
@@ -131,15 +132,15 @@ function resolvePort() {
 function listen(port, attemptsLeft = 5) {
   server.once("error", (err) => {
     if (err && err.code === "EADDRINUSE" && attemptsLeft > 0) {
-      console.warn(`[nefonym] port ${port} is already in use — trying ${port + 1} instead.`);
+      console.warn(`[sypher] port ${port} is already in use — trying ${port + 1} instead.`);
       listen(port + 1, attemptsLeft - 1);
     } else {
-      console.error("[nefonym] failed to bind a port:", err?.message || err);
+      console.error("[sypher] failed to bind a port:", err?.message || err);
       process.exit(1);
     }
   });
   server.listen(port, "0.0.0.0", () => {
-    console.log(`[nefonym] API + WebSocket listening on 0.0.0.0:${port} (db: ${getMode()}) [port rule: ${portWhy}]`);
+    console.log(`[sypher] API + WebSocket listening on 0.0.0.0:${port} (db: ${getMode()}) [port rule: ${portWhy}]`);
   });
 }
 
@@ -147,7 +148,7 @@ const { port: startPort, why: portWhy } = resolvePort();
 listen(startPort);
 
 const shutdown = () => {
-  console.log("[nefonym] shutting down…");
+  console.log("[sypher] shutting down…");
   hub.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();

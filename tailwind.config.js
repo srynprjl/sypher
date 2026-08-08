@@ -1,45 +1,47 @@
 /** @type {import('tailwindcss').Config} */
+import tailwindcssAnimate from "tailwindcss-animate";
+
+// Sypher design system — every color is a CSS variable (--s-*) swapped by the
+// active theme in src/index.css. No hardcoded hex in components, no gradients:
+// flat fills + hairline borders + one accent. Fonts are CSS vars too, set from
+// the Google Fonts picker (src/lib/theme.ts).
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        // Nocturne — a deep, blue-tinted void with aurora accents.
-        void: "#070a11", // deepest layer (rail / page edge)
-        base: "#0b0f18", // chat background
-        panel: "#111726", // channel sidebar / member list
-        panel2: "#1a2336", // hover surface
-        rail: "#080c14", // server rail
-        inputbg: "#0e1420", // message input
-        activec: "#253049", // active channel
-        edge: "#1c2440", // borders / dividers
-        ink: "#e8ecf5", // primary text
-        dim: "#98a3ba", // muted text
-        faint: "#59637c", // faint text
-        accent: "#8b5cf6", // aurora violet
-        acc2: "#7c46e6", // violet hover
-        cyanx: "#22d3ee", // aurora cyan
-        gold: "#f5c044",
-        online: "#34d399",
-        danger: "#f43f5e",
+        void: "rgb(var(--s-void) / <alpha-value>)", // deepest layer
+        base: "rgb(var(--s-bg) / <alpha-value>)", // page background
+        panel: "rgb(var(--s-surface) / <alpha-value>)", // panels / chat column
+        panel2: "rgb(var(--s-surface2) / <alpha-value>)", // hover surfaces
+        rail: "rgb(var(--s-void) / <alpha-value>)",
+        inputbg: "rgb(var(--s-surface3) / <alpha-value>)", // inputs
+        activec: "rgb(var(--s-surface4) / <alpha-value>)", // active channel
+        edge: "rgb(var(--s-border) / <alpha-value>)", // borders / dividers
+        ink: "rgb(var(--s-text) / <alpha-value>)", // primary text
+        dim: "rgb(var(--s-muted) / <alpha-value>)", // muted text
+        faint: "rgb(var(--s-faint) / <alpha-value>)", // faint text
+        accent: "rgb(var(--s-accent) / <alpha-value>)", // primary action
+        acc2: "rgb(var(--s-accent2) / <alpha-value>)", // accent hover
+        rosex: "rgb(var(--s-accent2) / <alpha-value>)", // legacy alias
+        gold: "rgb(var(--s-warn) / <alpha-value>)", // warning highlight
+        online: "rgb(var(--s-online) / <alpha-value>)",
+        danger: "rgb(var(--s-danger) / <alpha-value>)",
       },
       fontFamily: {
-        display: ['"Space Grotesk"', "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
-        sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "Helvetica Neue", "Arial", "sans-serif"],
+        display: ["var(--s-font-display)"],
+        brand: ["var(--s-font-display)"],
+        sans: ["var(--s-font-body)"],
         mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
       borderRadius: {
         xl2: "1.25rem",
       },
       boxShadow: {
-        glow: "0 0 24px -6px rgba(139, 92, 246, 0.55)",
-        glowSm: "0 0 14px -4px rgba(139, 92, 246, 0.5)",
-        card: "0 18px 48px -18px rgba(0, 0, 0, 0.65)",
-        input: "0 0 0 2px rgba(139, 92, 246, 0.7)",
-      },
-      backgroundImage: {
-        aurora:
-          "radial-gradient(58% 55% at 12% 0%, rgba(139,92,246,0.16) 0%, transparent 60%), radial-gradient(50% 48% at 88% 8%, rgba(34,211,238,0.10) 0%, transparent 60%), radial-gradient(70% 60% at 50% 110%, rgba(139,92,246,0.10) 0%, transparent 55%)",
+        glow: "0 0 22px -8px rgb(var(--s-accent) / 0.45)",
+        glowSm: "0 0 12px -6px rgb(var(--s-accent) / 0.4)",
+        card: "0 18px 48px -18px rgba(0, 0, 0, 0.7)",
+        input: "0 0 0 2px rgb(var(--s-accent) / 0.55)",
       },
       keyframes: {
         shimmer: {
@@ -62,6 +64,10 @@ export default {
           from: { transform: "rotate(0deg)" },
           to: { transform: "rotate(360deg)" },
         },
+        emberPulse: {
+          "0%, 100%": { opacity: 0.55 },
+          "50%": { opacity: 1 },
+        },
       },
       animation: {
         shimmer: "shimmer 2.4s linear infinite",
@@ -69,8 +75,9 @@ export default {
         float: "float 4s ease-in-out infinite",
         fadeUp: "fadeUp 0.35s ease-out both",
         spinSlow: "spinSlow 9s linear infinite",
+        emberPulse: "emberPulse 2.2s ease-in-out infinite",
       },
     },
   },
-  plugins: [],
+  plugins: [tailwindcssAnimate],
 };

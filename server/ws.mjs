@@ -1,9 +1,12 @@
-// Nefonym WebSocket hub.
+// Sypher WebSocket hub.
 // - Guests subscribe to one channel at a time and get realtime message events.
 // - Admin sockets (identified by the admin cookie) receive every channel.
 // - Typing indicators are tracked per channel with a short TTL and broadcast
 //   as "{count} people typing" along with the display names.
 // - Online presence is tracked per channel (join / leave / ping heartbeat).
+// - Anonymous voice rooms: members register via voice:join, peer signals
+//   (WebRTC offers/answers/ICE) are relayed by session id, and presence is
+//   broadcast so clients can tear down connections when someone leaves.
 
 import { WebSocketServer } from "ws";
 import { readUserToken, verifyToken } from "./auth.mjs";
@@ -17,13 +20,15 @@ export function createHub(server) {
   const typing = new Map(); // channelId -> Map(sessionId -> {name, ts})
   const presence = new Map(); // channelId -> Map(sessionId -> name)
   const pendingTyping = new Set(); // channelIds dirty for the next flush
+  const voice = new Map(); // channelId -> Map(sessionId -> name)
+  const sessionSockets = new Map(); // sessionId -> Set(ws) for peer signaling
 
   const GUEST_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 
   function guestIdFrom(req) {
     // 1) Same-origin (or SameSite=None cookie): read the guest cookie.
     const cookies = req.headers.cookie || "";
-    const match = cookies.match(new RegExp(`(?:^|;\\s*)nefonym_guest=([^;]+)`));
+    const match = cookies.match(new RegExp(`(?:^|;\\s*)sypher_guest=([^;]+)`));
     if (match) {
       const id = decodeURIComponent(match[1]);
       if (GUEST_RE.test(id)) return id;
@@ -83,6 +88,40 @@ export function createHub(server) {
     broadcastToChannel(channelId, { type: "presence", channelId, count: names.length, names });
   }
 
+  function voiceMembers(channelId) {
+    const m = voice.get(channelId);
+    return m ? [...m.entries()].map(([id, name]) => ({ id, name })) : [];
+  }
+
+  function broadcastVoicePresence(channelId) {
+    broadcastToChannel(channelId, { type: "voice:presence", channelId, members: voiceMembers(channelId) });
+  }
+
+  function removeFromVoice(channelId, sessionId) {
+    if (!channelId || !voice.has(channelId)) return;
+    const room = voice.get(channelId);
+    if (room.has(sessionId)) {
+      room.delete(sessionId);
+      if (room.size === 0) voice.delete(channelId);
+      broadcastVoicePresence(channelId);
+      broadcastToChannel(channelId, { type: "voice:peer-left", channelId, id: sessionId });
+    }
+  }
+
+  function relaySignal(targetId, payload) {
+    const sockets = sessionSockets.get(targetId);
+    if (!sockets) return;
+    for (const ws of sockets) send(ws, payload);
+  }
+
+  // Direct-message delivery: push an event to every socket of a logged-in user
+  // (session ids are "u:<userId>" — see the connection handler below).
+  function broadcastToUser(userId, payload) {
+    const sockets = sessionSockets.get(`u:${userId}`);
+    if (!sockets) return;
+    for (const ws of sockets) send(ws, payload);
+  }
+
   function broadcastTyping(channelId) {
     const m = typing.get(channelId);
     const names = [];
@@ -129,6 +168,10 @@ export function createHub(server) {
       alive: true,
     };
     clients.set(ws, state);
+    if (sessionId) {
+      if (!sessionSockets.has(sessionId)) sessionSockets.set(sessionId, new Set());
+      sessionSockets.get(sessionId).add(ws);
+    }
 
     ws.on("pong", () => (state.alive = true));
 
@@ -175,15 +218,49 @@ export function createHub(server) {
         pendingTyping.add(ch);
       }
 
+      // ── anonymous voice rooms ──
+      if (data.type === "voice:join" && sessionId) {
+        const ch = String(data.channelId || "");
+        if (!ch) return;
+        // You must be subscribed to that channel (or be an admin) to talk in it.
+        if (!state.isAdmin && state.channel !== ch) return;
+        if (typeof data.name === "string" && data.name) state.name = data.name.slice(0, 32);
+        if (!voice.has(ch)) voice.set(ch, new Map());
+        voice.get(ch).set(sessionId, state.name);
+        send(ws, { type: "voice:members", channelId: ch, members: voiceMembers(ch) });
+        broadcastVoicePresence(ch);
+        broadcastToChannel(ch, { type: "voice:peer-joined", channelId: ch, id: sessionId, name: state.name });
+      }
+
+      if (data.type === "voice:leave" && sessionId) {
+        const ch = String(data.channelId || "");
+        if (ch) removeFromVoice(ch, sessionId);
+      }
+
+      // WebRTC signaling relay: {to: sessionId, data: {type, sdp|candidate}}
+      if (data.type === "voice:signal" && sessionId) {
+        const target = String(data.to || "");
+        if (!target || target === sessionId) return;
+        relaySignal(target, { type: "voice:signal", channelId: state.channel, from: sessionId, data: data.data });
+      }
+
       if (data.type === "ping") state.alive = true;
     });
 
     ws.on("close", () => {
       const ch = state.channel;
       clients.delete(ws);
+      if (sessionId && sessionSockets.has(sessionId)) {
+        const set = sessionSockets.get(sessionId);
+        set.delete(ws);
+        if (set.size === 0) sessionSockets.delete(sessionId);
+      }
       if (ch && ch !== "*" && presence.has(ch)) {
         presence.get(ch).delete(state.sessionId);
         broadcastPresence(ch);
+      }
+      if (sessionId) {
+        for (const roomChannel of voice.keys()) removeFromVoice(roomChannel, sessionId);
       }
     });
 
@@ -200,6 +277,7 @@ export function createHub(server) {
     wss,
     broadcastToChannel,
     broadcastAll,
+    broadcastToUser,
     close: () => {
       clearInterval(flushTimer);
       clearInterval(heartbeat);

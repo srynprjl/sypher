@@ -1,349 +1,172 @@
-# Nefonym — your corner of the void
+# Sypher
 
-A realtime chat app with a **Nocturne**-themed UI (deep void + aurora accents — deliberately not a
-Discord clone). Anyone can drop in as a **guest**, pick a name (or stay **Anon**), and start talking —
-no account required. Register a free account and you get more powers: **create servers**, make them
-**public, link-only or broadcast**, share invite links, and your server list **syncs across every
-device**. Admins are accounts with the `admin` role — **one login for everything**.
+Sypher is a realtime anonymous chat application with text, images, files, voice notes and live voice rooms. Anyone can join a room instantly without an account, or create a free account to keep their servers synced across devices. All message content is encrypted at rest.
 
-> 👑 The bar at the bottom is **Nefonym+** — a membership checkout (`/pay`). Pick a plan, enter any card
-> details, and get an invoice-style receipt. Card fields are stored only as hashes; nothing is charged.
+- **Frontend:** React 19 + TypeScript + TanStack Start (SSR + file-based routes), TanStack Query, Tailwind CSS
+- **Mobile/desktop client:** Flutter (Android / Linux / Windows) in `flutter/`, same backend
+- **Backend:** Node.js + Express + WebSocket hub (plain ESM, no build step; proxied by the SSR server in production, ported into Start/Nitro over time)
+- **Database:** MySQL (auto-migrated on boot) with an in-memory fallback for demo mode
+- **Storage:** local `./uploads` directory, or any path via `UPLOAD_DIR` (e.g. a cPanel webdisk)
+- **Security:** bcrypt password hashing, httpOnly JWT sessions, double-submit CSRF, rate limiting, AES-256-GCM encryption for stored messages
 
 ---
 
 ## Features
 
-- **Guest chat, zero signup** — send messages instantly as *Anon* or with a display name
-- **One account system** — users and admins share the same registration/login; admins are users with
-  the `admin` **role** (bootstrap via `ADMIN_USERNAME` / `ADMIN_PASSWORD`)
-- **Create your own server** — logged-in users create servers with a **link-only** or **public**
-  visibility, share the invite link (`/s/<uuid>`), rename, change the cooldown, set a **welcome
-  message**, or delete it later
-- **Three visibility levels** — `link` (invite only), `public` (in the directory), or `all` (**admin
-  only**: shown in every visitor’s sidebar)
-- **Join info screen** — opening a server you haven't joined shows a branded info card (description,
-  welcome message, member count, cooldown) with a **Join** button before you enter
-- **Public directory** — public/broadcast servers are listed for everyone to browse and join with one click
-- **Servers I messaged, remembered** — guests get a sidebar of servers they've joined (saved in
-  localStorage); logged-in users get the same list **synced to their account** (any device)
-- **UUID server ids** — servers use `CHAR(36)` UUIDs; existing databases are ALTERed automatically on
-  boot (old numeric ids survive as strings)
-- **Onboarding** — first-time visitors get a short welcome flow (name, feature tour, where to go next)
-- **Realtime** — WebSockets push new/edit/deleted messages, **“X people are typing…”** and online counts
-- **Reply & edit** — reply to any message (quoted), edit your own, delete your own
-- **Admin powers** — role-gated console: create/rename/delete servers & channels (with the `all`
-  visibility option), per-server cooldown (default 5s, `0` = off), 4000-char limit, delete *any* message
-- **Tracking (admin-only)** — every session logs IP, approximate geo-location, browser/device and page
-  visits. Only admins view it (admin console → **Footprints**)
-- **Membership checkout** — multi-plan Nefonym+ upsell with a realistic card form and invoice-style
-  receipt. Fields are logged server-side (card/CVV stored only as SHA-256 hashes, last-4 only)
-- **Graceful degradation** — if the backend is unreachable the frontend still renders with a clear
-  “Backend inactive” banner
-
-## Tech stack
-
-| Layer    | Tech                                                        |
-| -------- | ----------------------------------------------------------- |
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion      |
-| Backend  | Node.js, Express, `ws` WebSockets                            |
-| Database | MySQL (`mysql2`) — with an automatic in-memory fallback      |
-| Security | Helmet, express-rate-limit, bcrypt, JWT httpOnly cookies, parameterized SQL |
+- Instant guest access: join and message as Anon or with any display name, no signup
+- One account system: users and admins share the same login; admins carry a `role`
+- Create servers with link-only, public, or broadcast visibility; share a custom invite link (`/c/your-slug`)
+- Realtime messaging with typing indicators, presence counts, replies, edits and deletes
+- Emoji picker and GIF search (Giphy key optional)
+- Image and file attachments, client-side compressed before upload
+- Voice notes up to 60 seconds, played inline
+- Anonymous voice rooms: WebRTC mesh signaled over the WebSocket, media never touches the server
+- Direct messages between logged-in users, encrypted at rest, delivered in realtime
+- Sender badges (`OWNER`, `ADMIN`, `USER`, `ANON`, `GUEST`) with optional custom badges
+- Six themes including AMOLED, plus Google Fonts choices, persisted per device
+- Full-page admin console: servers, channels, message moderation, visitor stats
+- In-app developer documentation at `/docs`
 
 ---
 
-## Quick start (local dev)
+## Quick start
+
+Requirements: Node.js 20.19+ and [bun](https://bun.sh) (or npm).
 
 ```bash
-npm install        # or: bun install
-cp env.example .env   # fill in MYSQL_HOST/USER/PASSWORD/DATABASE (or DATABASE_URL), JWT_SECRET, admin creds
-npm run dev        # Vite on :3000, API+WS on :3001 (proxied)
+bun install
+cp env.example .env        # optional: fill in MySQL + secrets
+bun run dev
 ```
 
-- Frontend: `http://localhost:3000`
-- **Tables are created automatically** the first time the app boots with a reachable MySQL config
-  (`server/schema.sql` runs `CREATE TABLE IF NOT EXISTS` — no manual migration, ever). Boot log says
-  `Connected to MySQL — schema applied`. Check `/api/health` — `"db": "mysql"` means connected,
-  `"db": "memory"` means demo mode (and `dbError` says why if the connection failed).
-- If MySQL is missing/unreachable the server falls back to an **in-memory store** (demo mode — everything
-  works, and data **survives restarts** via a gitignored `data/db.json`; delete that file to reset).
+- Frontend: http://localhost:3000
+- API + WebSocket: http://localhost:3001 (proxied by Vite)
+- Health check: `curl http://localhost:3001/api/health`
 
-### Environment variables
+Without MySQL configured the server runs in **demo mode** using an in-memory store persisted to `data/db.json` (gitignored). With MySQL configured, tables are created automatically on boot.
 
-| Variable          | Required | Purpose                                                                   |
-| ----------------- | -------- | ------------------------------------------------------------------------- |
-| `MYSQL_HOST`      | prod     | MySQL host (cPanel: usually `localhost`).                                 |
-| `MYSQL_PORT`      | optional | MySQL port (default `3306`).                                              |
-| `MYSQL_USER`      | prod     | MySQL user.                                                               |
-| `MYSQL_PASSWORD`  | prod     | MySQL password.                                                           |
-| `MYSQL_DATABASE`  | prod     | MySQL database name (cPanel names it like `user_nefonym`).                |
-| `MYSQL_SSL`       | optional | `true` if your host requires TLS.                                         |
-| `DATABASE_URL`    | alt      | Alternative to the five `MYSQL_*` fields: a single `mysql://` URL.         |
-| `JWT_SECRET`      | prod     | Secret for user session tokens. Generate: `openssl rand -hex 48`.         |
-| `ADMIN_USERNAME`  | yes*     | Bootstrap **admin user** (created on first boot with role `admin`).       |
-| `ADMIN_PASSWORD`  | yes*     | Bootstrap admin password. Make it strong.                                 |
-| `PORT`            | host     | Injected by the host (cPanel / Freebuff). Production binds here.          |
-| `BACKEND_PORT`    | optional | Overrides the backend port (dev uses `PORT + 1` automatically).           |
-| `VITE_API_URL`    | separate | Frontend-only (build time). Base URL of the API. Unset → same origin.     |
-| `VITE_WS_URL`     | optional | Frontend-only (build time). WS URL; derived from `VITE_API_URL` if unset. |
-| `CORS_ORIGIN`     | separate | Backend-only. Comma-separated frontend origins to allow, or `*`.          |
-| `COOKIE_SECURE`   | optional | Backend-only. `false` if the backend URL is plain http.                   |
+The admin account is created on first boot from `ADMIN_USERNAME` / `ADMIN_PASSWORD` and logs in through the normal login form.
 
-\* Without admin credentials you cannot log in to the admin console.
-
----
-
-## Scripts
-
-| Command            | What it does                                            |
-| ------------------ | ------------------------------------------------------- |
-| `npm run dev`      | Vite dev server + Express/WS backend together (concurrently) |
-| `npm run dev:web`  | Frontend only (Vite)                                    |
-| `npm run dev:api`  | Backend only (Express + WS)                             |
-| `npm run build`    | Builds the frontend into `dist/`                        |
-| `npm start`        | Production: serves `dist/` **and** the API/WS from one Express process |
-| `npm run smoke`    | Full integration test suite (boots the API in-memory)   |
-
----
-
-## Hosting on cPanel (Node.js app + MySQL)
-
-cPanel runs Node apps through **“Setup Node.js App”** (Passenger), and MySQL is built into cPanel.
-
-### 1. Prepare the code
-
-1. Push this repo to your git host and clone it into the hosting account (or upload a zip and extract it
-   into, e.g., `nodeapp/nefonym`).
-2. Build the frontend **before** uploading — or run the build on the server after `npm install`:
-
-   ```bash
-   npm install
-   npm run build        # creates dist/
-   ```
-
-   Upload everything **including `dist/`** and `node_modules/` (or run `npm install` inside the app dir
-   via **Terminal** in cPanel).
-
-### 2. Create the MySQL database
-
-1. cPanel → **MySQL Databases**.
-2. Create a database (e.g. `cpaneluser_nefonym`) and a user (e.g. `cpaneluser_nfuser`).
-3. Add the user to the database and **grant ALL PRIVILEGES**.
-4. Note these four values: host (usually `localhost`), database name, user, password.
-
-   > The schema (tables) is created **automatically** the first time the app boots with a valid MySQL
-   > config — no manual import needed.
-
-### 3. Register the Node.js app
-
-1. cPanel → **Setup Node.js App** → **Create Application**.
-2. Example settings:
-   - **Node.js version:** 18.x or 20.x (LTS)
-   - **Application root:** `nefonym` (or wherever you uploaded it)
-   - **Application URL:** your subdomain/domain
-   - **Application startup file:** `server/index.mjs`  ← must point at the server entry
-3. In the **Environment variables** section add:
-
-   | Key              | Value                                    |
-   | ---------------- | ---------------------------------------- |
-   | `NODE_ENV`       | `production`                             |
-   | `MYSQL_HOST`     | `localhost`                              |
-   | `MYSQL_PORT`     | `3306`                                   |
-   | `MYSQL_USER`     | your MySQL user                          |
-   | `MYSQL_PASSWORD` | your MySQL password                      |
-   | `MYSQL_DATABASE` | your MySQL database name                 |
-   | `JWT_SECRET`     | a long random string (`openssl rand -hex 48`) |
-   | `ADMIN_USERNAME` | your admin username                      |
-   | `ADMIN_PASSWORD` | a strong admin password                  |
-
-   (Alternatively drop a `.env` file in the app root with the same keys — the server loads `.env` and
-   `.env.local`, with `.env.local` winning.)
-
-4. Click **Create** / **Restart**.
-5. The app serves the built `dist/` **and** the API from the same process, so the URL is exactly
-   `https://your-app-url` — no extra port or path.
-
-### 4. First login
-
-1. Open your app URL → click **Admin** (or go to `/admin`) and log in with the `ADMIN_USERNAME` /
-   `ADMIN_PASSWORD` you set — it's the same login as regular accounts, your account just has the
-   `admin` role. Admin-created servers default to **Broadcast** (shown in every visitor's sidebar), and
-   you can switch them to **Public** or **Link only** anytime.
-2. Visitors get a short **onboarding** on their first visit, then can register an account and **create
-   their own servers** (link-only or public) and share the invite link.
-3. The Nefonym+ upsell bar is always visible; `/pay` is the membership checkout (multi-plan, realistic
-   card form, invoice-style receipt). Footprint data (IPs/locations/visits) is visible only to you, in
-   **Footprints** under the admin console.
-
-### Troubleshooting (cPanel)
-
-**First: run the diagnostic on the server.** In cPanel → **Terminal**, inside the app directory:
+### Common commands
 
 ```bash
-cd ~/nodeapp/nefonym   # or wherever your Application root is
-node scripts/cpanel-check.mjs
+bun run dev          # dev server (frontend + backend)
+bun run build        # production bundle into dist/
+bun run start        # production: SSR server + proxied Express API (one process)
+bun run typecheck    # strict TypeScript check
+bun run smoke        # integration test suite (90 checks, isolated in-memory server)
 ```
 
-It prints PASS/FAIL for everything that matters (Node version, `dist/` presence, env vars — **without
-showing their values** —, the port the server will bind, and MySQL connectivity) and tells you exactly
-what to fix.
-
-- **Blank page / 502:** make sure `server/index.mjs` is the startup file and that `npm run build` output
-  (`dist/`) exists in the app root.
-- **Wrong port / 502:** the server binds the port Passenger routes to when it sees a built `dist/` (or
-  `NODE_ENV=production`). Missing `dist/` = wrong port = 502. Build it, then restart.
-- **“⚠ MySQL is configured but the connection FAILED”** in the app logs: one of `MYSQL_HOST` /
-  `MYSQL_PORT` / `MYSQL_USER` / `MYSQL_PASSWORD` / `MYSQL_DATABASE` is wrong, or the DB is unreachable.
-  **No tables are created until it connects** — fix it and restart. Success looks like `[db] Connected to
-  MySQL — schema applied`. `/api/health` also reports the failure reason as `dbError`.
-- **“Access denied for user…”**: double-check the MySQL username/password and that the user was added to
-  the database with ALL PRIVILEGES in **MySQL Databases**.
-- **Ports:** cPanel/Passenger injects `PORT` automatically — don’t set it manually unless you know what
-  you’re doing.
-- **HTTPS:** prefer HTTPS on the URL; admin/user cookies work fine on http (sameSite=lax) but are
-  Secure-only when hosting the frontend separately.
+A `Makefile` mirrors these (`make dev`, `make check`, `make test-env`, ...). A Nix dev shell is available via `nix develop` (`flake.nix`).
 
 ---
 
-## Hosting the frontend and backend separately
+## Configuration
 
-The app is split into two deployable halves: a **static frontend** (everything Vite builds into
-`dist/`) and a **Node.js backend** (`server/` — the Express API + WebSocket hub). You don't need to
-change any code to host them apart; the frontend just needs to know where the backend lives.
+Copy `env.example` to `.env`. Key variables:
 
-### How it works
+| Variable              | Required | Purpose                                                        |
+| --------------------- | -------- | -------------------------------------------------------------- |
+| `MYSQL_HOST`          | prod     | MySQL host (`localhost` on cPanel).                            |
+| `MYSQL_USER` / `MYSQL_PASSWORD` / `MYSQL_DATABASE` | prod | MySQL credentials.                        |
+| `JWT_SECRET`          | prod     | Signs session tokens. Generate with `openssl rand -hex 48`.    |
+| `ENCRYPTION_KEY`      | optional | Separate key for at-rest message encryption. Falls back to `JWT_SECRET`; set it so rotating `JWT_SECRET` never loses history. |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | prod | Bootstrap admin account.                            |
+| `UPLOAD_DIR`          | optional | Media storage path. Defaults to `./uploads`.                  |
+| `MAX_UPLOAD_MB`       | optional | Per-file upload cap (default 8).                               |
+| `PORT` / `BACKEND_PORT` | host     | HTTP ports (injected by most hosts).                          |
+| `CORS_ORIGIN`         | separate | Frontend origins when hosting frontend and backend apart.      |
+| `VITE_API_URL` / `VITE_WS_URL` | separate | API/WS base URLs when hosted apart (build-time). |
+| `VITE_GIPHY_API_KEY`  | optional | Enables GIF search.                                            |
 
-| What                       | Where it goes                                        |
-| -------------------------- | ---------------------------------------------------- |
-| `npm run build` output (`dist/`) | Any static host (cPanel File Manager, Netlify, Vercel, S3…) |
-| `server/` + `node_modules/`      | Any Node host (cPanel “Setup Node.js App”, Render, Railway, Fly…) |
-
-Three pieces make them talk:
-
-1. **`VITE_API_URL`** — set at **build time** on the frontend so it calls the backend instead of its own
-   origin. Example: `VITE_API_URL=https://api.yourdomain.com`. (Leave unset and it behaves exactly as
-   before: same-origin via the dev proxy or `npm start`.)
-2. **`CORS_ORIGIN`** — set on the **backend** to the exact frontend URL(s) it should accept, e.g.
-   `CORS_ORIGIN=https://nefonym.yourdomain.com` (comma-separate more). This also flips the admin/user/guest
-   cookies to `SameSite=None; Secure` so the browser will send them cross-site.
-3. **HTTPS on the backend URL** — required once cookies are `Secure` (every cPanel/Netlify/Render URL has
-   free SSL). If your backend is stuck on plain http, set `COOKIE_SECURE=false` (logins then won't persist
-   cross-origin — acceptable for a dev test only).
-
-The WebSocket needs no extra config: the frontend derives `wss://` from `VITE_API_URL` (or you can pin
-`VITE_WS_URL` explicitly) and passes the guest id as `?gid=` so presence works even before the cookie
-round-trip.
-
-### Option A — cPanel: static frontend + Node backend
-
-**Frontend (static):**
-
-1. On any machine: `npm install && VITE_API_URL=https://api.yourdomain.com npm run build`.
-2. Upload the **contents of `dist/`** to your web root (e.g. `public_html/nefonym/` or a subdomain's
-   document root) via **File Manager**.
-
-**Backend (Node app):**
-
-1. Upload the repo (or `git clone` it) somewhere outside the web root, e.g. `nodeapp/nefonym/`, and run
-   `npm install` in it (cPanel → Terminal). You do **not** need `dist/` here.
-2. cPanel → **Setup Node.js App** → Create Application:
-   - Application root: `nodeapp/nefonym`
-   - Startup file: `server/index.mjs`
-   - Application URL: your API subdomain (e.g. `api.yourdomain.com`)
-3. Environment variables for the Node app: the same MySQL/JWT/admin keys as the single-app section, plus
-   `CORS_ORIGIN=https://nefonym.yourdomain.com` (your exact frontend URL).
-
-4. Done. Visit the frontend URL — it talks to the backend through `VITE_API_URL`. Admin/user login works
-   because both sides are on HTTPS and cookies are `SameSite=None`.
-
-> 📦 **Prefer one cPanel app?** That's still fully supported — see the single-app section above.
-
-### Option B — Any static host + any Node host (Netlify / Vercel + Render / Railway / Fly)
-
-1. **Backend:** deploy the repo to Render/Railway/Fly as a Node service with start command `npm start`
-   (or `node server/index.mjs` with `NODE_ENV=production`). Set the env vars above plus `CORS_ORIGIN`.
-2. **Frontend:** deploy to Netlify/Vercel with build command `npm run build`, output directory `dist`,
-   and environment variable `VITE_API_URL=https://<your-backend-host>`. Point your domain at it.
-3. Add a redirect rule so unknown paths return `index.html` (Netlify: `/* /index.html 200`; Vercel:
-   `rewrites: [{ "source": "/(.*)", "destination": "/index.html" }]`). This matters for invite links
-   (`/s/42`) when the frontend is hosted separately.
-
-### Sanity checklist (separate hosting)
-
-- [ ] Frontend was built **with** `VITE_API_URL` (check the bundle for `https://api.…`)
-- [ ] Backend has `CORS_ORIGIN` set to the exact frontend origin (no trailing slash)
-- [ ] Both URLs are HTTPS
-- [ ] `curl -I -H "Origin: https://your-frontend" https://api.yourdomain.com/api/health` shows
-      `Access-Control-Allow-Origin` matching your frontend
+Frontend-only `VITE_*` variables are inlined into the browser bundle at build time and must never hold secrets.
 
 ---
 
-## Deploy & push (release workflow)
+## Self-hosting
 
-### 1. Push code to GitHub
+### Option A: Docker Compose (recommended)
+
+The repository includes `docker-compose.yml` and a `Dockerfile` for a one-command self-hosted stack with MySQL.
 
 ```bash
-git status                    # review what changed first
-git add .                     # stages everything; node_modules/, dist/ and .env are already ignored
-git commit -m "Describe the change"
-git push origin main
+cp env.example .env
+# edit .env: set JWT_SECRET, ADMIN_PASSWORD, MYSQL_PASSWORD, and ideally MYSQL_ROOT_PASSWORD
+docker compose up -d --build
 ```
 
-- **Fresh clone, first push:** set the remote once — `git remote add origin <repo-url>` — then push with
-  `git push -u origin main`.
-- **Never commit secrets.** `.env` is gitignored, so `MYSQL_PASSWORD`, `JWT_SECRET` and the admin password
-  stay off GitHub. Keep real values in the host's env UI (or a server-side `.env` you never upload).
-- **`dist/` is gitignored on purpose.** The built frontend is *regenerated* on the server — it is never
-  committed, so a git clone never contains it. That's why every deploy runs `npm run build`.
+The app is served on `http://localhost:3000` (override with `APP_PORT`). MySQL data and uploads live in named volumes and survive rebuilds. `make docker-up` / `make docker-down` are shortcuts. Set `MYSQL_ROOT_PASSWORD` to a strong value for any public-facing deployment (the default is only for local testing).
 
-### 2. Pick a deployment
+### Option B: cPanel
 
-| You want…                                    | Use this section                          |
-| -------------------------------------------- | ----------------------------------------- |
-| One cPanel app, frontend + backend together  | “Hosting on cPanel” (single app)          |
-| Frontend and backend on different domains    | “Hosting the frontend and backend separately” |
+1. Upload or clone the repository (e.g. `~/repositories/sypher`), run `bun install && bun run build`.
+2. Create a Node.js application: app root `~/repositories/sypher`, startup file `scripts/prod-server.mjs`, Node 20.19+.
+3. Set environment variables in the Node app UI: `PORT`, `MYSQL_*`, `JWT_SECRET`, `ADMIN_USERNAME/PASSWORD`, `UPLOAD_DIR`.
+4. Create a MySQL database and user in cPanel and grant privileges. Tables are created automatically on first boot.
+5. Restart the app. It serves the SSR frontend, static assets and the API (and spawns the Express backend on `PORT+1`) from one process.
+6. Sanity check: `node scripts/cpanel-check.mjs` prints PASS/FAIL for the environment.
 
-### 3. Ship a new version (cPanel, either setup)
+### Option C: Node host (VPS, Railway, Render)
 
-1. Push your changes: `git push origin main`.
-2. On the server, open **Terminal** in the app directory and run:
-
-   ```bash
-   git pull origin main
-   npm install        # pick up any new dependencies
-   npm run build      # regenerate dist/ (required — dist/ is gitignored)
-   ```
-
-3. cPanel → **Setup Node.js App** → **Restart** the app.
-4. Hard-refresh the frontend (Ctrl/Cmd + Shift + R) to drop the old cached bundle.
-
-The loop is always: **change → push → pull → install → build → restart.**
-
-> If you deploy by uploading a zip instead of git, the same rules apply: extract, `npm install`,
-> `npm run build`, restart — and re-upload on every change.
-
-### Deploy checklist
-
-- [ ] `git status` is clean after pushing — nothing important was left unstaged
-- [ ] `.env` is **not** in the repo; secrets live in the host's env UI or a server-side `.env`
-- [ ] After every `git pull` on the server you re-ran `npm install` + `npm run build`
-- [ ] Single-app setup: `dist/` exists in the app root (missing it = blank page / 502)
-- [ ] Separate setup: frontend built with `VITE_API_URL`, backend has `CORS_ORIGIN`, both URLs HTTPS
-- [ ] Node app restarted, browser hard-refreshed
+The app is SSR-first: the built `dist/` is not a static site (the client hydrates from the server-rendered HTML), so it needs a Node runtime host. Deploy the repo, run `bun install && bun run build && bun run start`, and set `PORT`, `MYSQL_*`, `JWT_SECRET`, `UPLOAD_DIR`. To host the frontend and backend apart, keep `bun run start` on the backend box and point a separately built `dist/` at it with `VITE_API_URL` / `VITE_WS_URL` + `CORS_ORIGIN` (both HTTPS so cross-site cookies work).
 
 ---
 
-## Security notes
+## Project layout
 
-- SQL is fully parameterized; message content is rendered as text (React escapes HTML).
-- Passwords hashed with **bcrypt (cost 12)**; sessions are JWTs (30d) carrying the **role** in an
-  **httpOnly** cookie; admin routes are role-gated server-side.
-- Rate limits on registration (10/hour/IP), login (12/15min), message sending (60/min/IP) and the
-  payment endpoint (5/10min/IP).
-- Per-server send cooldown is enforced server-side, not just in the UI (0 = disabled).
-- Edit/delete is ownership-checked server-side — you can only touch your own messages unless you're admin.
-- Server management (rename, visibility, welcome text, delete) is owner-or-admin only; **only admins
-  can broadcast a server to everyone** (`visibility: all`).
-- Card numbers & CVVs from the checkout are stored **only as SHA-256 hashes** (last-4 kept for
-  support). The plan/amount come from a server-side whitelist — the client never sets a price.
-- IPs are logged for abuse prevention; tracking data is visible **only to the admin** (admin console →
-  Footprints).
+```
+server/            Express API + WebSocket hub (plain ESM)
+  index.mjs        entry: ports, helmet, CORS, static dist/, admin bootstrap
+  auth.mjs         bcrypt + JWT sessions + CSRF token minting
+  crypto.mjs       AES-256-GCM at-rest encryption
+  ws.mjs           realtime hub: channels, presence, typing, voice rooms, DMs
+  schema.sql       MySQL schema (auto-applied on boot)
+  db/              data layer: MySQL pool + in-memory store + domain modules
+  routes/          API routers: auth, servers, messages, dms, tracking, admin, upload
+  geo.mjs          visitor geo lookup (optional)
+src/               React 19 frontend (TanStack Start)
+  router.tsx       router factory (file-based routes in src/routes/)
+  client.tsx       client entry (hydration + theme init)
+  ssr.tsx          server entry (createStartHandler)
+  routes/          file-based routes: /, /s/$id, /c/$slug, /admin, /docs, /settings
+  lib/             api/ (REST clients), hooks.ts (TanStack Query layer),
+                   socket.ts (ws client), theme.ts, media.ts, voice.ts, types.ts
+  pages/           ChatPage, AdminPage, DocsPage, SettingsPage
+  components/      TopBar, ChannelSidebar, MessageInput/Item, VoicePanel, modals/, ui/
+scripts/           prod-server.mjs (prod SSR+proxy), flatten-client.mjs (post-build),
+                   smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs
+flutter/           Flutter client (Android/Linux/Windows) for the same backend
+```
+
+Every module has a header comment explaining its role. The in-app docs at `/docs` cover the API reference, environment variables, theming, and how to extend the app.
+
+## Flutter client
+
+`flutter/` is a Material 3 client for the same backend (login, server sidebar, realtime chat over `/ws`), targeting Android, Linux and Windows. All tasks are Makefile targets:
+
+```bash
+make flutter-run                 # desktop app (Linux) against :3001
+make flutter-test                # unit/widget tests (offline-safe)
+make test-env                    # backend + flutter tests in one go
+make flutter-build-android       # APK (needs the Android SDK)
+make flutter-build-linux         # Linux release bundle
+make flutter-build-windows       # Windows release bundle (build on Windows)
+```
+
+`API_BASE` is compile-time (`--dart-define`), default `http://localhost:3001` — pass it per target, e.g. `make flutter-build-android API_BASE=https://api.yourdomain.com`. See `flutter/README.md` for details.
+
+---
+
+## Data, privacy and security notes
+
+- Message content (channel and DM) is encrypted with AES-256-GCM before it reaches the database. This protects against database or backup leaks; it is not end-to-end encryption, since the server must serve history and moderation.
+- Passwords are hashed with bcrypt (cost 12). Sessions are 30-day JWTs in httpOnly cookies with double-submit CSRF protection.
+- Uploads are validated by size and MIME type, stored under random UUID names, served immutably, and deleted when their message is deleted.
+- SQL is fully parameterized; user input is rendered as escaped text.
+- IP addresses are hashed before storage; visitor tracking is visible to admins only.
+
+---
+
+## License
+
+See the repository for license details. This project is provided as-is for self-hosting.

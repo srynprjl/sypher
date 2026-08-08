@@ -1,21 +1,30 @@
 import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import viteReact from "@vitejs/plugin-react";
 
-// Mirrors the backend's port resolution in server/index.mjs exactly:
+// Sypher on TanStack Start (migration branch).
+//
+// The Start plugin powers SSR + server functions + the Nitro dev server.
+// While the API is being ported from Express to Nitro, the dev proxy below
+// still forwards /api + /ws to the legacy Express backend (server/index.mjs
+// on PORT+1) so the app stays runnable at every stage of the migration.
+//
+// Port rule (mirrors server/index.mjs):
 //   BACKEND_PORT set      -> that port
 //   PORT set (dev)        -> PORT (Vite) and PORT + 1 (backend)
 //   neither set (local)   -> vite on 3000, backend on 3001
 const port = Number(process.env.PORT) || 3000;
-const backendPort = Number(process.env.BACKEND_PORT) || (process.env.PORT ? port + 1 : 3001);
+const backendPort =
+  Number(process.env.BACKEND_PORT) || (process.env.PORT ? port + 1 : 3001);
 
-console.log(`[nefonym] vite on :${port} · proxying /api + /ws -> 127.0.0.1:${backendPort}`);
+console.log(
+  `[sypher] vite on :${port} · proxying /api + /ws -> 127.0.0.1:${backendPort} (legacy Express, until the Nitro port lands)`,
+);
 
 export default defineConfig({
-  plugins: [react()],
   server: {
     host: "0.0.0.0",
     port,
-    hmr: false,
     proxy: {
       "/api": {
         target: `http://127.0.0.1:${backendPort}`,
@@ -27,4 +36,9 @@ export default defineConfig({
       },
     },
   },
+  plugins: [
+    // start's plugin must come BEFORE react's
+    tanstackStart(),
+    viteReact(),
+  ],
 });

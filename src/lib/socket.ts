@@ -14,16 +14,24 @@ class ChatSocket {
   private url: string;
 
   constructor() {
-    // Separate hosting: VITE_WS_URL wins, then VITE_API_URL (http→ws), then same origin.
+    // The URL is resolved lazily in resolveUrl() so merely importing this
+    // module is safe on the server — SSR never touches window.location.
+    this.url = "";
+  }
+
+  // Separate hosting: VITE_WS_URL wins, then VITE_API_URL (http→ws), then same
+  // origin. The browser can't set headers on a WebSocket, so we pass the guest
+  // id as a query param — the server accepts the cookie OR this ?gid= fallback.
+  private resolveUrl(): string {
+    if (this.url) return this.url;
     const api = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
     const wsBase =
       (import.meta.env.VITE_WS_URL || "").replace(/\/+$/, "") || (api ? api.replace(/^http/, "ws") : "");
-    // The browser can't set headers on a WebSocket, so we pass the guest id as
-    // a query param — the server accepts the cookie OR this ?gid= fallback.
     const gid = encodeURIComponent(getGuestId());
     this.url = wsBase
       ? `${wsBase}/ws?gid=${gid}`
       : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws?gid=${gid}`;
+    return this.url;
   }
 
   private setStatus(s: SocketStatus) {
@@ -33,10 +41,12 @@ class ChatSocket {
   }
 
   connect() {
+    // Never connect on the server — this is a browser WebSocket.
+    if (typeof window === "undefined") return;
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) return;
     this.setStatus(this.retries === 0 ? "connecting" : "reconnecting");
     try {
-      const ws = new WebSocket(this.url);
+      const ws = new WebSocket(this.resolveUrl());
       this.ws = ws;
 
       ws.onopen = () => {
@@ -115,11 +125,3 @@ export function useSocketStatus(): SocketStatus {
   return status;
 }
 
-export function useWsEvent<T = any>(type: string, handler: (data: T) => void) {
-  useEffect(() => {
-    const h = (data: any) => handler(data as T);
-    chatSocket.on(type, h);
-    return () => chatSocket.off(type, h);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [type, handler]);
-}

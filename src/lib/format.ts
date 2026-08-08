@@ -1,22 +1,3 @@
-export function timeAgo(iso: string): string {
-  const t = new Date(iso).getTime();
-  const diff = Date.now() - t;
-  const s = Math.floor(diff / 1000);
-  if (s < 15) return "now";
-  if (s < 60) return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-export function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-}
-
 export function formatFull(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
     month: "short",
@@ -49,33 +30,51 @@ export function initials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-const GRADIENTS: [string, string][] = [
-  ["#22d3ee", "#2dd4bf"],
-  ["#f472b6", "#fb923c"],
-  ["#a78bfa", "#22d3ee"],
-  ["#34d399", "#22d3ee"],
-  ["#fbbf24", "#f87171"],
-  ["#60a5fa", "#a78bfa"],
-  ["#fb7185", "#fbbf24"],
-  ["#4ade80", "#2dd4bf"],
-];
+// Murmur-style finalizer: spreads tiny input differences (e.g. "u:1" vs
+// "u:2") across the whole output range so consecutive ids get very different
+// colors instead of near-identical hues.
+function mix32(h: number): number {
+  h ^= h >>> 16;
+  h = (h * 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = (h * 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
 
-// Discord-style solid username color (readable on the dark chat background).
-export function hashColor(name: string): string {
+// Stable per-identity hue. Key on the SENDER ID (guest uuid or "u:<id>"), not
+// the display name — every anonymous chatter is named "Anon", so name hashing
+// would give them all the same color. sender_id is unique per person, so each
+// anon gets their own stable color while each account keeps one.
+export function hashColor(seed: string): string {
   let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  const hue = h % 360;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  const hue = mix32(h) % 360;
   return `hsl(${hue} 58% 62%)`;
 }
 
-export function hashGradient(name: string): [string, string] {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return GRADIENTS[h % GRADIENTS.length];
-}
+// Flat avatar palette — solid fills, no gradients (the design language is
+// flat: surfaces are solid fills + hairline borders). Keyed by sender id so
+// each person keeps one stable avatar color (see hashColor).
+const AVATAR_COLORS = [
+  "#f97316",
+  "#f59e0b",
+  "#fb7185",
+  "#e879f9",
+  "#8b5cf6",
+  "#6366f1",
+  "#22d3ee",
+  "#34d399",
+  "#facc15",
+  "#fb923c",
+  "#f43f5e",
+  "#14b8a6",
+];
 
-export function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
+export function hashSolid(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[mix32(h) % AVATAR_COLORS.length];
 }
 
 // Parse a cooldown-seconds input (string or number). Unlike `Number(x) || 5`,
