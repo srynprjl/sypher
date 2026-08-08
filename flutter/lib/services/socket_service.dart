@@ -8,6 +8,7 @@ library;
 import "dart:async";
 import "dart:convert";
 
+import "package:flutter/foundation.dart";
 import "package:web_socket_channel/web_socket_channel.dart";
 import "package:web_socket_channel/status.dart" as status;
 
@@ -20,6 +21,9 @@ class SypherSocket {
   bool _joined = false;
   int _channelId = 0;
 
+  /// Live connection state — the TopBar presence dot watches this.
+  final ValueNotifier<bool> connectedNotifier = ValueNotifier<bool>(false);
+
   /// Broadcast of parsed ws messages: {type, ...payload}.
   Stream<Map<String, dynamic>> get events => _events.stream;
 
@@ -30,13 +34,20 @@ class SypherSocket {
     _channel = channel;
     channel.stream.listen(
       (raw) {
+        connectedNotifier.value = true;
         try {
           final data = jsonDecode(raw as String) as Map<String, dynamic>;
           _events.add(data);
         } catch (_) {/* malformed frame — ignore */}
       },
-      onDone: () => _scheduleReconnect(),
-      onError: (_) => _scheduleReconnect(),
+      onDone: () {
+        connectedNotifier.value = false;
+        _scheduleReconnect();
+      },
+      onError: (_) {
+        connectedNotifier.value = false;
+        _scheduleReconnect();
+      },
     );
     if (_joined && _channelId != 0) join(_channelId);
   }

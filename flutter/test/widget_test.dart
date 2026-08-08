@@ -24,14 +24,14 @@ void main() {
   });
 
   testWidgets("login page renders the Sypher brand", (tester) async {
-    await tester.pumpWidget(MaterialApp(theme: SypherTheme.dark(), home: const LoginPage()));
+    await tester.pumpWidget(MaterialApp(theme: SypherTheme.data("ember"), home: const LoginPage()));
     expect(find.text("Sypher"), findsOneWidget);
     expect(find.text("Log in"), findsOneWidget);
     expect(find.text("Continue as guest"), findsOneWidget);
   });
 
   test("ember seed produces a dark Material 3 scheme", () {
-    final theme = SypherTheme.dark();
+    final theme = SypherTheme.data("ember");
     expect(theme.colorScheme.brightness, Brightness.dark);
     expect(theme.useMaterial3, isTrue);
   });

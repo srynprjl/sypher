@@ -7,11 +7,13 @@ environment:
   sdk: ">=3.3.0 <4.0.0"
 
 dependencies:
+  emoji_picker_flutter: ^4.5.3
   flutter:
     sdk: flutter
   # REST calls (the web app uses fetch; here we use http with a tiny cookie jar).
   http: ^1.2.0
   # Realtime events (presence, new messages, typing) — the same /ws protocol.
+  shared_preferences: ^2.5.5
   web_socket_channel: ^3.0.0
 
 dev_dependencies:

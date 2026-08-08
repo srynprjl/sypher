@@ -130,6 +130,49 @@ class ApiClient {
       (await _request("/channels/$channelId/messages",
           method: "POST",
           body: {"content": content, "display_name": displayName, "reply_to": replyTo})) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> editMessage(int id, String content) async =>
+      (await _request("/messages/$id", method: "PATCH", body: {"content": content})) as Map<String, dynamic>;
+
+  Future<void> deleteMessage(int id) async =>
+      _request("/messages/$id", method: "DELETE");
+
+  // ── server directory + management ──────────────────────────────────
+  Future<List<dynamic>> publicServers() async =>
+      await _request("/servers/public") as List<dynamic>;
+
+  Future<Map<String, dynamic>> updateServer(String id, Map<String, dynamic> fields) async =>
+      (await _request("/servers/$id", method: "PATCH", body: fields)) as Map<String, dynamic>;
+
+  Future<void> deleteServer(String id) async =>
+      _request("/servers/$id", method: "DELETE");
+
+  // ── account ────────────────────────────────────────────────────────
+  Future<Map<String, dynamic>> setBadge(String badge) async =>
+      (await _request("/me/badge", method: "PATCH", body: {"badge": badge})) as Map<String, dynamic>;
+
+  // ── direct messages (logged-in users) ──────────────────────────────
+  Future<List<dynamic>> dmConversations() async =>
+      await _request("/dm/conversations") as List<dynamic>;
+
+  Future<Map<String, dynamic>> dmMessages(int conversationId) async =>
+      await _request("/dm/conversations/$conversationId/messages") as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> sendDm(int conversationId, String content) async =>
+      (await _request("/dm/conversations/$conversationId/messages",
+          method: "POST",
+          body: {"content": content})) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> startDm(int userId) async =>
+      (await _request("/dm/conversations",
+          method: "POST",
+          body: {"userId": userId})) as Map<String, dynamic>;
+
+  /// Absolute URL for media attached to a message (the API returns paths).
+  String absoluteUrl(String path) {
+    final base = baseUrl.replaceFirst(RegExp(r"/+$"), "");
+    return path.startsWith("http") ? path : "$base$path";
+  }
 }
 
 /// A shared client instance for the app (base URL from config.dart).
