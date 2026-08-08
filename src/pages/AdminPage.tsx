@@ -34,7 +34,7 @@ import {
   listServers,
 } from "../lib/api";
 import { useApp } from "../lib/store";
-import { formatFull } from "../lib/format";
+import { clampCooldown, formatFull } from "../lib/format";
 
 type Tab = "servers" | "channels" | "messages" | "payments" | "visits";
 
@@ -256,7 +256,7 @@ export default function AdminPage() {
                     await adminCreateServer({
                       name: newServer.name.trim(),
                       description: newServer.description.trim(),
-                      cooldown_seconds: Math.max(0, Math.min(120, Number(newServer.cooldown) || 5)),
+                      cooldown_seconds: clampCooldown(newServer.cooldown),
                       visibility: newServer.visibility === "link" ? "link" : "public",
                     });
                     setNewServer({ name: "", description: "", cooldown: "5", visibility: "public" });
@@ -288,7 +288,7 @@ export default function AdminPage() {
                     className="input w-20 !py-1.5"
                     defaultValue={s.cooldown_seconds}
                     onBlur={(e) => {
-                      const v = Math.max(0, Math.min(120, Number(e.target.value) || 5));
+                      const v = clampCooldown(e.target.value);
                       void adminUpdateServer(s.id, { cooldown_seconds: v }).then(loadAll);
                     }}
                   />

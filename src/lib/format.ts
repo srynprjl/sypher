@@ -77,3 +77,13 @@ export function hashGradient(name: string): [string, string] {
 export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
+
+// Parse a cooldown-seconds input (string or number). Unlike `Number(x) || 5`,
+// this treats "0" as 0 — a zero cooldown means "no cooldown". Only truly empty
+// or non-numeric input falls back to the default.
+export function clampCooldown(v: string | number, dflt = 5): number {
+  const s = String(v).trim();
+  if (s === "") return dflt;
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.min(120, Math.max(0, Math.round(n))) : dflt;
+}

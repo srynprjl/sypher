@@ -135,6 +135,13 @@ try {
   ok("4000 char limit", r.status === 400);
   await sleep(1100);
 
+  // Cooldown 0 must mean "no cooldown" (a falsy-0 regression guard).
+  r = await api(`/admin/servers/${serverId}`, { method: "PATCH", body: { cooldown_seconds: 0 } });
+  ok("set cooldown 0", r.status === 200 && r.json.cooldown_seconds === 0);
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "rapid 1", display_name: "" } });
+  const rFast = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "rapid 2", display_name: "" } });
+  ok("cooldown 0 allows rapid sends", r.status === 201 && rFast.status === 201, `1=${r.status} 2=${rFast.status}`);
+
   r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "replying", display_name: "Bob", reply_to: msgId } });
   ok("reply created", r.status === 201 && r.json.reply_to === msgId);
 

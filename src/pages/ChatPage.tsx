@@ -43,6 +43,7 @@ import {
 } from "../lib/api";
 import { chatSocket, useSocketStatus } from "../lib/socket";
 import { useApp } from "../lib/store";
+import { clampCooldown } from "../lib/format";
 import ServerRail from "../components/ServerRail";
 import ChannelSidebar from "../components/ChannelSidebar";
 import MessageItem from "../components/MessageItem";
@@ -491,7 +492,7 @@ export default function ChatPage() {
       const s = await createServer({
         name,
         description: createForm.description.trim(),
-        cooldown_seconds: Math.max(0, Math.min(120, Number(createForm.cooldown) || 5)),
+        cooldown_seconds: clampCooldown(createForm.cooldown),
         visibility: createForm.visibility,
       });
       setCreateOpen(false);
@@ -524,7 +525,7 @@ export default function ChatPage() {
       await updateServer(activeServer.id, {
         name,
         description: manageForm.description.trim(),
-        cooldown_seconds: Math.max(0, Math.min(120, Number(manageForm.cooldown) || 5)),
+        cooldown_seconds: clampCooldown(manageForm.cooldown),
         visibility: manageForm.visibility,
       });
       setManageOpen(false);
