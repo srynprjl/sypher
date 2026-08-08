@@ -2,7 +2,13 @@
 
 Sypher is a realtime anonymous chat application with text, images, files, voice notes and live voice rooms. Anyone can join a room instantly without an account, or create a free account to keep their servers synced across devices. All message content is encrypted at rest.
 
-- **Frontend:** React 18 + TypeScript + Vite, TanStack Router, TanStack Query, Tailwind CSS
+- **Frontend:** React 19 + TypeScript + TanStack Start (SSR + file-based routes), TanStack Query, Tailwind CSS
+
+> **Migration branch (`tanstack-start`):** the frontend now runs on TanStack Start with
+> server-side rendering. The Express + WebSocket backend is unchanged for now and is
+> proxied in dev (`/api`, `/ws` → `:3001`). Stage 2 ports the Express routers into the
+> Start server (Nitro) and moves the WebSocket hub to `defineWebSocketHandler`. See
+> `src/ssr.tsx`, `src/client.tsx` and the route tree in `src/routes/` for the new shape.
 - **Backend:** Node.js + Express + WebSocket hub (plain ESM, no build step)
 - **Database:** MySQL (auto-migrated on boot) with an in-memory fallback for demo mode
 - **Storage:** local `./uploads` directory, or any path via `UPLOAD_DIR` (e.g. a cPanel webdisk)
@@ -30,7 +36,7 @@ Sypher is a realtime anonymous chat application with text, images, files, voice 
 
 ## Quick start
 
-Requirements: Node.js 18+ and [bun](https://bun.sh) (or npm).
+Requirements: Node.js 20.19+ and [bun](https://bun.sh) (or npm).
 
 ```bash
 bun install

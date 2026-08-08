@@ -4,12 +4,17 @@
 // reloads and applies before first paint on the next visit.
 import { useEffect, useState } from "react";
 import { Check, Palette, Tag, Type } from "lucide-react";
-import { BODY_FONTS, DISPLAY_FONTS, THEMES, applyFontPrefs, applyTheme, readPrefs, savePrefs, type ThemePrefs } from "../lib/theme";
+import { BODY_FONTS, DISPLAY_FONTS, THEMES, DEFAULTS, applyFontPrefs, applyTheme, readPrefs, savePrefs, type ThemePrefs } from "../lib/theme";
 import { useApp } from "../lib/store";
 import { useSetBadgeMutation } from "../lib/hooks";
 
 export default function SettingsPage() {
-  const [prefs, setPrefs] = useState<ThemePrefs>(readPrefs());
+  // Start from defaults so SSR HTML and the first client render match; load
+  // the real preferences right after mount (hydration-safe pattern).
+  const [prefs, setPrefs] = useState<ThemePrefs>(DEFAULTS);
+  useEffect(() => {
+    setPrefs(readPrefs());
+  }, []);
 
   const apply = (next: ThemePrefs) => {
     setPrefs(next);

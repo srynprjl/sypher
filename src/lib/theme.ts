@@ -65,7 +65,9 @@ export interface ThemePrefs {
   displayFont: string;
 }
 
-const DEFAULTS: ThemePrefs = { theme: "ember", bodyFont: "Inter", displayFont: "Space Grotesk" };
+// Exported so the settings page can start from the same defaults server-side
+// (hydration-safe: the SSR HTML and the first client render must match).
+export const DEFAULTS: ThemePrefs = { theme: "ember", bodyFont: "Inter", displayFont: "Space Grotesk" };
 
 export function readPrefs(): ThemePrefs {
   try {

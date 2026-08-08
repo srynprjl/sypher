@@ -7,6 +7,12 @@
 //   health poll drive freshness.
 import { QueryClient } from "@tanstack/react-query";
 
+// Stage-2 note (TanStack Start): while no server-side data fetching exists yet,
+// the singleton below is safe to share across SSR requests (queries stay
+// pending during render). Once server functions prefetch data, replace this
+// with a per-request getQueryClient() factory so caches never bleed between
+// visitors.
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
