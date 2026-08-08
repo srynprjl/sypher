@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS servers (
   description VARCHAR(240) NOT NULL DEFAULT '',
   icon_color VARCHAR(16) NOT NULL DEFAULT '#22d3ee',
   cooldown_seconds INT NOT NULL DEFAULT 5,
-  -- NULL = created by an admin; otherwise the users.id of the creator.
+  -- NULL = created by an admin (otherwise it holds the users.id of the creator)
   owner_id INT NULL,
   -- 'link'  = only reachable via the invite link (default for user-created)
   -- 'public'= listed in the public directory so anyone can find & join it

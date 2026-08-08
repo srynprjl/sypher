@@ -107,12 +107,17 @@ function mysqlConfig() {
 }
 
 async function runMigration(sql) {
-  // Schema contains only CREATE TABLE statements → safe to split on ";".
-  for (const stmt of sql.split(";")) {
+  // Strip full-line "--" comments FIRST, then split on ";". Without this, a
+  // semicolon inside a comment (e.g. "created by an admin; otherwise…") would
+  // cut a CREATE TABLE statement in half and MySQL would reject the fragment —
+  // which is exactly what happened on the first MySQL boot.
+  const clean = sql
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("--"))
+    .join("\n");
+  for (const stmt of clean.split(";")) {
     const s = stmt.trim();
-    if (s && !s.startsWith("--")) {
-      await pool.query(s);
-    }
+    if (s) await pool.query(s);
   }
 }
 
