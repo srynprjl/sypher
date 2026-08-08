@@ -57,7 +57,9 @@ class _HomePageState extends State<HomePage> {
   bool _loadingServer = false;
   bool _loadingMore = false;
   String? _error;
-  bool _railOpen = true;
+  // Sidebar starts closed so phones get the full-width chat; on desktop the
+  // rail is always shown regardless (see build's `showRail`).
+  bool _railOpen = false;
   final _scroll = ScrollController();
   final Set<String> _typingNames = {}; // flushed every 700ms by the server
   StreamSubscription<Map<String, dynamic>>? _sub;
@@ -508,7 +510,7 @@ class _HomePageState extends State<HomePage> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final narrow = constraints.maxWidth < 720;
-          final showRail = _railOpen || !narrow;
+          final showRail = !narrow || _railOpen;
           return Column(
             children: [
               TopBar(

@@ -31,10 +31,18 @@ class ApiClient {
   String? _cookie;
   String? _csrf;
 
+  // Stable for the whole app run. The backend keys ownership, cooldowns and
+  // `mine` flags off this id, so a NEW id per request (the old getter bug)
+  // made every request look like a different guest — own messages weren't
+  // marked mine, cooldowns never stuck, and presence identity drifted.
+  static String? _stableGuestId;
   String get _guestId {
-    // Persisted? For a real app, store with shared_preferences. In-memory for
-    // this scaffold — fine for a session, but guests re-roll per launch.
-    return "g-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}-${Object().hashCode.toRadixString(36)}";
+    final id = ApiClient._stableGuestId;
+    if (id != null) return id;
+    final fresh =
+        "g-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}-${Object().hashCode.toRadixString(36)}";
+    ApiClient._stableGuestId = fresh;
+    return fresh;
   }
 
   void _absorbCookies(http.Response res) {
