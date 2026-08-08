@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AdminMe, HealthInfo } from "./types";
-import { adminMe, getGuestId, getHealth } from "./api";
+import type { AdminMe, HealthInfo, UserMe } from "./types";
+import { adminMe, getGuestId, getHealth, userMe } from "./api";
 
 const NAME_KEY = "nefonym_name";
 
@@ -13,6 +13,9 @@ interface AppState {
   admin: AdminMe | null;
   isAdmin: boolean;
   refreshAdmin: () => void;
+  user: UserMe | null;
+  isLoggedIn: boolean;
+  refreshUser: () => void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -20,6 +23,7 @@ const Ctx = createContext<AppState | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [admin, setAdmin] = useState<AdminMe | null>(null);
+  const [user, setUser] = useState<UserMe | null>(null);
   const [name, setNameState] = useState<string>(() => {
     try {
       return localStorage.getItem(NAME_KEY) || "";
@@ -54,9 +58,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .catch(() => setAdmin(null));
   }, []);
 
+  const refreshUser = useCallback(() => {
+    userMe()
+      .then((me) => setUser(me && me.username ? me : null))
+      .catch(() => setUser(null));
+  }, []);
+
   useEffect(() => {
     refreshAdmin();
-  }, [refreshAdmin]);
+    refreshUser();
+  }, [refreshAdmin, refreshUser]);
 
   const setName = useCallback((n: string) => {
     setNameState(n);
@@ -77,8 +88,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       admin,
       isAdmin: Boolean(admin),
       refreshAdmin,
+      user,
+      isLoggedIn: Boolean(user),
+      refreshUser,
     }),
-    [health, backendActive, name, setName, admin, refreshAdmin]
+    [health, backendActive, name, setName, admin, refreshAdmin, user, refreshUser]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

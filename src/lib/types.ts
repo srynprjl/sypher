@@ -1,9 +1,12 @@
 export interface HealthInfo {
   ok: boolean;
-  db: "postgres" | "memory";
+  db: "mysql" | "memory";
+  dbError: string | null;
   name: string;
   time: number;
 }
+
+export type ServerVisibility = "link" | "public";
 
 export interface ServerInfo {
   id: number;
@@ -11,6 +14,8 @@ export interface ServerInfo {
   description: string;
   icon_color: string;
   cooldown_seconds: number;
+  visibility: ServerVisibility;
+  owner_id: number | null; // null = admin-created
   created_at: string;
   channel_count: number;
 }
@@ -92,9 +97,16 @@ export interface AdminMe {
   username: string;
 }
 
+// A registered user account (open registration).
+export interface UserMe {
+  id: number;
+  username: string;
+}
+
 export interface Stats {
   servers: number;
   channels: number;
   messages: number;
   payments: number;
+  users: number;
 }

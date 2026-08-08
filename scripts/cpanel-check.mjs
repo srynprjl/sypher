@@ -2,7 +2,7 @@
 // app directory ON the cPanel server). Prints what the app will actually do on
 // boot: Node version, whether dist/ (the built frontend) exists, which env vars
 // are set (never their values), which port rule the server will use, and
-// whether PostgreSQL is reachable. Exits non-zero if a critical check fails.
+// whether MySQL is reachable. Exits non-zero if a critical check fails.
 //
 //   cd /path/to/app   (the Application root from Setup Node.js App)
 //   node scripts/cpanel-check.mjs
@@ -58,36 +58,52 @@ const port = back ?? (prod ? Number(process.env.PORT) || 3001 : (has("PORT") ? N
 const why = back ? "BACKEND_PORT" : prod ? "production (PORT)" : "dev (PORT+1)";
 check("server will bind the port Passenger routes to", !back && prod, `binds ${port} (${why})`);
 
-// 5. DATABASE_URL — presence + redacted parse + connectivity
-if (!has("DATABASE_URL")) {
-  check("DATABASE_URL set", false, "not set — the app runs in demo mode (data/db.json), NOT PostgreSQL");
+// 5. MySQL — MYSQL_* fields (cPanel) or a mysql:// DATABASE_URL, then connectivity
+const mysqlConfigured = has("MYSQL_HOST") || has("DATABASE_URL");
+if (!mysqlConfigured) {
+  check("MySQL configured", false, "neither MYSQL_HOST nor DATABASE_URL set — the app runs in demo mode (data/db.json), NOT MySQL");
 } else {
-  let redacted = "set";
-  try {
-    const u = new URL(process.env.DATABASE_URL);
-    redacted = `${u.protocol}//${u.username}:***@${u.hostname}:${u.port || "5432"}/${u.pathname.replace(/^\//, "")}`;
-  } catch {
-    redacted = "set but NOT a valid URL — check for typos";
+  if (has("MYSQL_HOST")) {
+    check("MYSQL_HOST set", true, has("MYSQL_PORT") ? "port set (value hidden)" : "port defaults to 3306");
+    check("MYSQL_USER set", has("MYSQL_USER"));
+    check("MYSQL_DATABASE set", has("MYSQL_DATABASE"));
+    check("MYSQL_PASSWORD set", has("MYSQL_PASSWORD"));
+  } else {
+    let redacted = "set";
+    try {
+      const u = new URL(process.env.DATABASE_URL);
+      redacted = `${u.protocol}//${u.username}:***@${u.hostname}:${u.port || "3306"}/${u.pathname.replace(/^\//, "")}`;
+    } catch {
+      redacted = "set but NOT a valid mysql:// URL — check for typos";
+    }
+    check("DATABASE_URL set (mysql://)", true, redacted);
   }
-  check("DATABASE_URL set", true, redacted);
   try {
-    const { default: pg } = await import("pg");
-    const pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
-      max: 1,
-      connectionTimeoutMillis: 5000,
-      ssl: { rejectUnauthorized: false },
-    });
-    await pool.query("SELECT 1");
-    await pool.end();
-    check("PostgreSQL reachable", true, "SELECT 1 OK — tables are auto-created on next boot");
+    const { default: mysql } = await import("mysql2/promise");
+    const cfg = has("MYSQL_HOST")
+      ? {
+          host: process.env.MYSQL_HOST,
+          port: Number(process.env.MYSQL_PORT) || 3306,
+          user: process.env.MYSQL_USER,
+          password: process.env.MYSQL_PASSWORD || "",
+          database: process.env.MYSQL_DATABASE,
+          charset: "utf8mb4",
+          connectionLimit: 1,
+          connectTimeout: 5000,
+          ...(process.env.MYSQL_SSL === "true" ? { ssl: { rejectUnauthorized: false } } : {}),
+        }
+      : { uri: process.env.DATABASE_URL, charset: "utf8mb4", connectionLimit: 1, connectTimeout: 5000 };
+    const conn = await mysql.createConnection(cfg);
+    await conn.query("SELECT 1");
+    await conn.end();
+    check("MySQL reachable", true, "SELECT 1 OK — tables are auto-created on next boot");
   } catch (err) {
-    check("PostgreSQL reachable", false, err.message);
+    check("MySQL reachable", false, err.message);
   }
 }
 
-// 6. Demo-mode persistence dir writable (only matters without DATABASE_URL)
-if (!has("DATABASE_URL")) {
+// 6. Demo-mode persistence dir writable (only matters without MySQL config)
+if (!mysqlConfigured) {
   try {
     fs.mkdirSync(path.join(ROOT, "data"), { recursive: true });
     const probe = path.join(ROOT, "data", ".write-probe");

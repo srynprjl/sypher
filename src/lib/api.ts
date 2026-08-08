@@ -7,6 +7,7 @@ import type {
   ServerDetail,
   ServerInfo,
   Stats,
+  UserMe,
   VisitRecord,
 } from "./types";
 
@@ -104,6 +105,29 @@ export const submitPayment = (body: {
   body: JSON.stringify(body),
 });
 
+// ── user accounts (open registration) ──
+export const userRegister = (username: string, password: string) =>
+  request<UserMe>("/auth/register", { method: "POST", body: JSON.stringify({ username, password }) });
+export const userLogin = (username: string, password: string) =>
+  request<UserMe>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
+export const userLogout = () => request<{ ok: boolean }>("/auth/logout", { method: "POST" });
+export const userMe = () => request<UserMe | null>("/auth/me");
+
+// ── user servers: create / manage / public directory / join ──
+export const createServer = (body: {
+  name: string;
+  description: string;
+  cooldown_seconds: number;
+  visibility: "link" | "public";
+}) => request<ServerInfo>("/servers", { method: "POST", body: JSON.stringify(body) });
+export const updateServer = (
+  id: number,
+  fields: Partial<{ name: string; description: string; cooldown_seconds: number; visibility: "link" | "public" }>
+) => request<ServerInfo>(`/servers/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
+export const deleteServer = (id: number) => request<{ ok: boolean }>(`/servers/${id}`, { method: "DELETE" });
+export const joinServer = (id: number) => request<{ ok: boolean }>(`/servers/${id}/join`, { method: "POST" });
+export const listPublicServers = () => request<ServerInfo[]>("/servers/public");
+
 // ── tracking (logged only; the footprint view is admin-only now) ──
 export const recordVisit = (path: string) =>
   request<{ ok: boolean }>("/me/visit", { method: "POST", body: JSON.stringify({ path }) });
@@ -116,10 +140,16 @@ export const adminMe = () => request<AdminMe>("/admin/me");
 export const adminStats = () => request<Stats>("/admin/stats");
 
 // ── admin: servers ──
-export const adminCreateServer = (body: { name: string; description: string; cooldown_seconds: number }) =>
-  request<ServerInfo>("/admin/servers", { method: "POST", body: JSON.stringify(body) });
-export const adminUpdateServer = (id: number, fields: Partial<{ name: string; description: string; cooldown_seconds: number }>) =>
-  request<ServerInfo>(`/admin/servers/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
+export const adminCreateServer = (body: {
+  name: string;
+  description: string;
+  cooldown_seconds: number;
+  visibility?: "link" | "public";
+}) => request<ServerInfo>("/admin/servers", { method: "POST", body: JSON.stringify(body) });
+export const adminUpdateServer = (
+  id: number,
+  fields: Partial<{ name: string; description: string; cooldown_seconds: number; visibility: "link" | "public" }>
+) => request<ServerInfo>(`/admin/servers/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
 export const adminDeleteServer = (id: number) =>
   request<{ ok: boolean }>(`/admin/servers/${id}`, { method: "DELETE" });
 

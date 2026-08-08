@@ -1,8 +1,46 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowDown, Hash, Loader2, Menu, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Users } from "lucide-react";
-import type { Message, ServerDetail, ServerInfo } from "../lib/types";
-import { getMessages, getServer, listServers, sendMessage, editMessage, deleteMessage, recordVisit } from "../lib/api";
+import { Link, useParams } from "react-router-dom";
+import {
+  AlertTriangle,
+  ArrowDown,
+  Check,
+  Compass,
+  Copy,
+  Eye,
+  Globe,
+  Hash,
+  Link2,
+  Loader2,
+  Lock,
+  LogIn,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  RefreshCw,
+  Settings,
+  Trash2,
+  Users,
+} from "lucide-react";
+import type { Message, ServerDetail, ServerInfo, ServerVisibility } from "../lib/types";
+import {
+  createServer,
+  deleteMessage,
+  deleteServer,
+  editMessage,
+  getMessages,
+  getServer,
+  joinServer,
+  listPublicServers,
+  listServers,
+  recordVisit,
+  sendMessage,
+  updateServer,
+  userLogin,
+  userLogout,
+  userRegister,
+} from "../lib/api";
 import { chatSocket, useSocketStatus } from "../lib/socket";
 import { useApp } from "../lib/store";
 import ServerRail from "../components/ServerRail";
@@ -14,8 +52,10 @@ import TypingDots from "../components/TypingDots";
 import Modal from "../components/Modal";
 
 export default function ChatPage() {
-  const { name, setName, backendActive, isAdmin } = useApp();
+  const { name, setName, backendActive, isAdmin, user, isLoggedIn, refreshUser } = useApp();
   const wsStatus = useSocketStatus();
+  const { id: inviteParam } = useParams();
+  const inviteServerId = inviteParam ? Number(inviteParam) : null;
 
   const [servers, setServers] = useState<ServerInfo[]>([]);
   const [serverDetail, setServerDetail] = useState<ServerDetail | null>(null);
@@ -34,6 +74,32 @@ export default function ChatPage() {
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false); // mobile channel drawer
+
+  // ── servers I joined (guests: localStorage · logged-in: synced DB list) ──
+  const [publicServers, setPublicServers] = useState<ServerInfo[]>([]);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    name: "",
+    description: "",
+    visibility: "link" as ServerVisibility,
+    cooldown: "5",
+  });
+  const [createErr, setCreateErr] = useState<string | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("register");
+  const [authForm, setAuthForm] = useState({ username: "", password: "" });
+  const [authErr, setAuthErr] = useState<string | null>(null);
+  const [manageOpen, setManageOpen] = useState(false);
+  const [manageForm, setManageForm] = useState({
+    name: "",
+    description: "",
+    visibility: "link" as ServerVisibility,
+    cooldown: "5",
+  });
+  const [manageErr, setManageErr] = useState<string | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState<number | null>(null);
+
   // desktop: left columns (server rail + channel panel) collapsed?
   const [navOpen, setNavOpen] = useState<boolean>(() => {
     try {
@@ -53,37 +119,115 @@ export default function ChatPage() {
       return next;
     });
 
+  // Servers a guest has messaged in / added — localStorage only; logged-in
+  // users sync the same list through the backend instead.
+  const JOINED_KEY = "nefonym_joined";
+  const readJoinedIds = (): number[] => {
+    try {
+      const raw = localStorage.getItem(JOINED_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter((x) => typeof x === "number") : [];
+    } catch {
+      return [];
+    }
+  };
+  const writeJoinedIds = (ids: number[]) => {
+    try {
+      localStorage.setItem(JOINED_KEY, JSON.stringify(ids));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const activeServer = servers.find((s) => s.id === activeServerId) || null;
+
+  // Owner (or admin) can manage this server: rename, visibility, delete.
+  const canManage =
+    isAdmin || Boolean(activeServer && user && activeServer.owner_id === user.id);
+
+  const copyInvite = useCallback(async (id: number) => {
+    const url = `${window.location.origin}/s/${id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      /* clipboard unavailable */
+    }
+    setCopiedInvite(id);
+    window.setTimeout(() => setCopiedInvite((cur) => (cur === id ? null : cur)), 1600);
+  }, []);
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const lastTypingSent = useRef(0);
   const joinedChannel = useRef<number | null>(null);
   const lastSentName = useRef<string | null>(null);
 
-  const activeServer = servers.find((s) => s.id === activeServerId) || null;
-
   // first-visit welcome
   useEffect(() => {
     if (!name && !sessionStorage.getItem("nefonym_welcomed")) setWelcomeOpen(true);
   }, [name]);
 
-  // load servers + react to admin changes
+  // load the sidebar list: logged-in users get their synced servers from the
+  // backend; guests resolve their localStorage server ids.
   const loadServers = useCallback(async () => {
     try {
-      const data = await listServers();
-      setServers(data);
+      let list: ServerInfo[];
+      if (isLoggedIn) {
+        list = await listServers();
+      } else {
+        const ids = readJoinedIds();
+        const details = await Promise.all(ids.map((id) => getServer(id).catch(() => null)));
+        list = details.filter((d): d is ServerDetail => Boolean(d));
+      }
+      setServers(list);
       setBootError(null);
-      setActiveServerId((cur) => cur ?? data[0]?.id ?? null);
+      setActiveServerId((cur) => (cur && list.some((s) => s.id === cur) ? cur : list[0]?.id ?? null));
     } catch {
       setBootError("Could not reach the backend.");
     } finally {
       setBooted(true);
     }
-  }, []);
+  }, [isLoggedIn]);
 
   useEffect(() => {
     void loadServers();
     void recordVisit("/");
   }, [loadServers]);
+
+  // Add a server to your sidebar (guests: localStorage · users: DB join).
+  const joinLocal = useCallback(
+    async (server: ServerInfo) => {
+      if (isLoggedIn) {
+        await joinServer(server.id).catch(() => {});
+      } else {
+        const ids = readJoinedIds();
+        if (!ids.includes(server.id)) writeJoinedIds([...ids, server.id]);
+      }
+      setServers((prev) => (prev.some((s) => s.id === server.id) ? prev : [...prev, server]));
+    },
+    [isLoggedIn]
+  );
+
+  // Opening an invite link (/s/:id) opens that server and adds it to the sidebar.
+  useEffect(() => {
+    if (!inviteServerId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const det = await getServer(inviteServerId);
+        if (cancelled) return;
+        setActiveServerId(det.id);
+        await joinLocal(det);
+        if (det.channels[0]) setActiveChannelId(det.channels[0].id);
+        setSidebarOpen(false);
+      } catch {
+        /* server gone or unreachable — ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [inviteServerId, joinLocal]);
 
   // server detail + default channel
   useEffect(() => {
@@ -235,8 +379,10 @@ export default function ChatPage() {
         reply_to: replyTo?.id ?? null,
       });
       setReplyTo(null);
+      // Messaging in a server adds it to your sidebar (any visitor).
+      if (serverDetail && !servers.some((s) => s.id === serverDetail.id)) void joinLocal(serverDetail);
     },
-    [activeChannelId, replyTo]
+    [activeChannelId, replyTo, serverDetail, servers, joinLocal]
   );
 
   const handleTyping = useCallback(() => {
@@ -274,6 +420,134 @@ export default function ChatPage() {
     if (el) el.scrollTop = el.scrollHeight;
   };
 
+  // ── account + server actions ─────────────────────────────────────────
+  const openAuth = useCallback((mode: "login" | "register") => {
+    setAuthMode(mode);
+    setAuthForm({ username: "", password: "" });
+    setAuthErr(null);
+    setAuthOpen(true);
+  }, []);
+
+  const submitAuth = async () => {
+    const username = authForm.username.trim();
+    if (!username || !authForm.password) return setAuthErr("Enter a username and password.");
+    try {
+      if (authMode === "register") await userRegister(username, authForm.password);
+      else await userLogin(username, authForm.password);
+      setName(username);
+      refreshUser();
+      // Guests: migrate servers saved in localStorage into the account so they
+      // sync to every device.
+      const ids = readJoinedIds();
+      if (ids.length > 0) {
+        for (const id of ids) await joinServer(id).catch(() => {});
+        writeJoinedIds([]);
+      }
+      setAuthOpen(false);
+      await loadServers();
+    } catch (e) {
+      setAuthErr((e as Error).message);
+    }
+  };
+
+  const handleLogout = async () => {
+    await userLogout().catch(() => {});
+    writeJoinedIds(servers.map((s) => s.id)); // keep them as guest-joined
+    setName("");
+    refreshUser();
+    await loadServers();
+  };
+
+  const openBrowse = useCallback(async () => {
+    setBrowseOpen(true);
+    try {
+      setPublicServers(await listPublicServers());
+    } catch {
+      setPublicServers([]);
+    }
+  }, []);
+
+  const openFromDirectory = useCallback(
+    async (s: ServerInfo) => {
+      setActiveServerId(s.id);
+      await joinLocal(s);
+      setBrowseOpen(false);
+      setSidebarOpen(false);
+    },
+    [joinLocal]
+  );
+
+  const openCreate = useCallback(() => {
+    if (!isLoggedIn) return openAuth("register");
+    setCreateForm({ name: "", description: "", visibility: "link", cooldown: "5" });
+    setCreateErr(null);
+    setCreateOpen(true);
+  }, [isLoggedIn, openAuth]);
+
+  const submitCreate = async () => {
+    const name = createForm.name.trim();
+    if (!name) return setCreateErr("Give your server a name.");
+    try {
+      const s = await createServer({
+        name,
+        description: createForm.description.trim(),
+        cooldown_seconds: Math.max(0, Math.min(120, Number(createForm.cooldown) || 5)),
+        visibility: createForm.visibility,
+      });
+      setCreateOpen(false);
+      await loadServers();
+      setActiveServerId(s.id);
+      setSidebarOpen(false);
+      void copyInvite(s.id);
+    } catch (e) {
+      setCreateErr((e as Error).message);
+    }
+  };
+
+  const openManage = useCallback(() => {
+    if (!activeServer) return;
+    setManageForm({
+      name: activeServer.name,
+      description: activeServer.description,
+      visibility: activeServer.visibility,
+      cooldown: String(activeServer.cooldown_seconds),
+    });
+    setManageErr(null);
+    setManageOpen(true);
+  }, [activeServer]);
+
+  const submitManage = async () => {
+    if (!activeServer) return;
+    const name = manageForm.name.trim();
+    if (!name) return setManageErr("Server name can't be empty");
+    try {
+      await updateServer(activeServer.id, {
+        name,
+        description: manageForm.description.trim(),
+        cooldown_seconds: Math.max(0, Math.min(120, Number(manageForm.cooldown) || 5)),
+        visibility: manageForm.visibility,
+      });
+      setManageOpen(false);
+      await loadServers();
+    } catch (e) {
+      setManageErr((e as Error).message);
+    }
+  };
+
+  const handleDeleteServer = async () => {
+    if (!activeServer) return;
+    if (!window.confirm(`Delete "${activeServer.name}" and all its channels and messages? This cannot be undone.`))
+      return;
+    try {
+      await deleteServer(activeServer.id);
+      setActiveServerId(null);
+      setManageOpen(false);
+      await loadServers();
+    } catch (e) {
+      setManageErr((e as Error).message);
+    }
+  };
+
   const currentChannel = serverDetail?.channels.find((c) => c.id === activeChannelId) || null;
 
   // Spinner only while the initial server list is still in flight. A successful
@@ -290,7 +564,18 @@ export default function ChatPage() {
   return (
     <div className="flex h-full min-h-0">
       {navOpen && (
-        <ServerRail servers={servers} activeServerId={activeServerId} onSelect={setActiveServerId} isAdmin={isAdmin} />
+        <ServerRail
+          servers={servers}
+          activeServerId={activeServerId}
+          onSelect={setActiveServerId}
+          isAdmin={isAdmin}
+          loggedIn={isLoggedIn}
+          username={user?.username}
+          onBrowsePublic={() => void openBrowse()}
+          onCreateServer={openCreate}
+          onOpenAuth={openAuth}
+          onLogout={() => void handleLogout()}
+        />
       )}
 
       {/* mobile drawer backdrop */}
@@ -317,6 +602,11 @@ export default function ChatPage() {
               setSidebarOpen(false);
             }}
             isAdmin={isAdmin}
+            canManage={canManage}
+            onManage={openManage}
+            onInvite={() => activeServer && void copyInvite(activeServer.id)}
+            inviteCopied={Boolean(activeServer && copiedInvite === activeServer.id)}
+            onAuth={openAuth}
             servers={servers}
             activeServerId={activeServerId}
             onSelectServer={(id) => {
@@ -337,19 +627,29 @@ export default function ChatPage() {
               Welcome to Nefonym
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-dim">
-              The anonymous club is still being set up. No servers exist yet — an admin needs to create one
-              (with channels and message settings) to get the party started.
+              No servers in your sidebar yet. Browse the public directory, open an invite link someone
+              shared, or create your own club.
             </p>
-            {isAdmin && !bootError && (
-              <Link
-                to="/admin"
-                className="btn-primary mt-5 inline-flex items-center justify-center gap-2"
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <button
+                onClick={() => void openBrowse()}
+                className="btn-primary inline-flex items-center justify-center gap-2"
               >
-                <Plus className="h-4 w-4" /> Create the first server
+                <Compass className="h-4 w-4" /> Browse public servers
+              </button>
+              <button onClick={openCreate} className="btn-ghost inline-flex items-center justify-center gap-2">
+                <Plus className="h-4 w-4" /> Create a server
+              </button>
+            </div>
+            {isAdmin && !bootError && (
+              <Link to="/admin" className="mt-4 inline-block text-xs font-semibold text-accent hover:underline">
+                Or manage everything from the admin console →
               </Link>
             )}
             <p className="mt-4 text-xs text-faint">
-              {bootError ? `⚠ ${bootError}` : isAdmin ? "Then come back here to open it." : "Check back soon — the party will start any minute."}
+              {bootError
+                ? `⚠ ${bootError}`
+                : "Creating servers needs an account — anyone can register for free."}
             </p>
           </div>
         </div>
@@ -552,6 +852,221 @@ export default function ChatPage() {
           >
             Stay Anon
           </button>
+        </div>
+      </Modal>
+
+      {/* public directory */}
+      <Modal open={browseOpen} onClose={() => setBrowseOpen(false)} title="Public servers">
+        <p className="mb-3 text-sm text-dim">
+          Anyone can join these — no account needed. Open one or add it to your sidebar.
+        </p>
+        <div className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+          {publicServers.length === 0 && (
+            <p className="py-6 text-center text-sm text-faint">
+              No public servers yet. Be the first — create one and flip it to public!
+            </p>
+          )}
+          {publicServers.map((s) => {
+            const joined = servers.some((x) => x.id === s.id);
+            return (
+              <div key={s.id} className="flex items-center gap-3 rounded-lg bg-panel2/60 p-3">
+                <span
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-bold text-white"
+                  style={{ background: `linear-gradient(135deg, ${s.icon_color}, #2dd4bf)` }}
+                >
+                  {s.name.slice(0, 2).toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{s.name}</p>
+                  <p className="truncate text-xs text-dim">
+                    {s.description || `${s.channel_count} channel${s.channel_count === 1 ? "" : "s"}`}
+                  </p>
+                </div>
+                <button
+                  className={joined ? "btn-ghost text-xs" : "btn-primary text-xs"}
+                  onClick={() => void openFromDirectory(s)}
+                >
+                  {joined ? "Open" : "Join"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </Modal>
+
+      {/* account auth */}
+      <Modal open={authOpen} onClose={() => setAuthOpen(false)} title={authMode === "register" ? "Create an account" : "Log in"}>
+        <p className="mb-4 text-sm text-dim">
+          {authMode === "register"
+            ? "Accounts are free. Logged-in users can create servers, make them public or link-only, and their server list syncs across every device."
+            : "Welcome back — your servers are waiting."}
+        </p>
+        <div className="space-y-3">
+          <input
+            className="input"
+            placeholder="Username (letters, numbers, _)"
+            maxLength={32}
+            autoCapitalize="none"
+            autoComplete="username"
+            value={authForm.username}
+            onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })}
+          />
+          <input
+            className="input"
+            type="password"
+            placeholder={authMode === "register" ? "Password (min 6 characters)" : "Password"}
+            autoComplete={authMode === "register" ? "new-password" : "current-password"}
+            value={authForm.password}
+            onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+            onKeyDown={(e) => e.key === "Enter" && void submitAuth()}
+          />
+          {authErr && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300">{authErr}</p>}
+          <button onClick={() => void submitAuth()} className="btn-primary w-full">
+            {authMode === "register" ? "Sign up" : "Log in"}
+          </button>
+          <p className="text-center text-xs text-dim">
+            {authMode === "register" ? "Already have an account?" : "New here?"}{" "}
+            <button
+              className="font-semibold text-accent hover:underline"
+              onClick={() => setAuthMode(authMode === "register" ? "login" : "register")}
+            >
+              {authMode === "register" ? "Log in" : "Create an account"}
+            </button>
+          </p>
+        </div>
+      </Modal>
+
+      {/* create server */}
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create a server">
+        <div className="space-y-3">
+          <input
+            className="input"
+            placeholder="Server name"
+            maxLength={60}
+            autoFocus
+            value={createForm.name}
+            onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+          />
+          <input
+            className="input"
+            placeholder="Description (optional)"
+            maxLength={240}
+            value={createForm.description}
+            onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+          />
+          <div className="flex items-center gap-2">
+            <span className="label">Cooldown (s):</span>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              className="input w-24"
+              value={createForm.cooldown}
+              onChange={(e) => setCreateForm({ ...createForm, cooldown: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <span className="label">Who can find it?</span>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setCreateForm({ ...createForm, visibility: "link" })}
+                className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition ${
+                  createForm.visibility === "link"
+                    ? "border-accent bg-accent/15 text-[#f2f3f5]"
+                    : "border-edge text-dim hover:bg-panel2"
+                }`}
+              >
+                <Link2 className="h-4 w-4 shrink-0" /> Link only — people with the invite link can join
+              </button>
+              <button
+                onClick={() => setCreateForm({ ...createForm, visibility: "public" })}
+                className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition ${
+                  createForm.visibility === "public"
+                    ? "border-accent bg-accent/15 text-[#f2f3f5]"
+                    : "border-edge text-dim hover:bg-panel2"
+                }`}
+              >
+                <Globe className="h-4 w-4 shrink-0" /> Public — listed in the directory for everyone
+              </button>
+            </div>
+          </div>
+          {createErr && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300">{createErr}</p>}
+          <button onClick={() => void submitCreate()} className="btn-primary w-full">
+            Create server
+          </button>
+          <p className="text-xs text-faint">
+            A “general” channel is created automatically so your invite link works right away.
+          </p>
+        </div>
+      </Modal>
+
+      {/* manage server (owner / admin) */}
+      <Modal open={manageOpen} onClose={() => setManageOpen(false)} title={activeServer ? `Manage ${activeServer.name}` : "Manage server"}>
+        <div className="space-y-3">
+          <input
+            className="input"
+            placeholder="Server name"
+            maxLength={60}
+            value={manageForm.name}
+            onChange={(e) => setManageForm({ ...manageForm, name: e.target.value })}
+          />
+          <input
+            className="input"
+            placeholder="Description"
+            maxLength={240}
+            value={manageForm.description}
+            onChange={(e) => setManageForm({ ...manageForm, description: e.target.value })}
+          />
+          <div className="flex items-center gap-2">
+            <span className="label">Cooldown (s):</span>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              className="input w-24"
+              value={manageForm.cooldown}
+              onChange={(e) => setManageForm({ ...manageForm, cooldown: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <span className="label">Visibility</span>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setManageForm({ ...manageForm, visibility: "link" })}
+                className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition ${
+                  manageForm.visibility === "link"
+                    ? "border-accent bg-accent/15 text-[#f2f3f5]"
+                    : "border-edge text-dim hover:bg-panel2"
+                }`}
+              >
+                <Lock className="h-4 w-4 shrink-0" /> Link only
+              </button>
+              <button
+                onClick={() => setManageForm({ ...manageForm, visibility: "public" })}
+                className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition ${
+                  manageForm.visibility === "public"
+                    ? "border-accent bg-accent/15 text-[#f2f3f5]"
+                    : "border-edge text-dim hover:bg-panel2"
+                }`}
+              >
+                <Eye className="h-4 w-4 shrink-0" /> Public
+              </button>
+            </div>
+          </div>
+          {manageErr && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300">{manageErr}</p>}
+          <button onClick={() => void submitManage()} className="btn-primary w-full">
+            Save changes
+          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => activeServer && void copyInvite(activeServer.id)} className="btn-ghost flex-1">
+              <Copy className="h-4 w-4" /> {copiedInvite === activeServer?.id ? "Copied!" : "Copy invite link"}
+            </button>
+            {canManage && (
+              <button onClick={() => void handleDeleteServer()} className="btn-danger flex-1">
+                <Trash2 className="h-4 w-4" /> Delete server
+              </button>
+            )}
+          </div>
         </div>
       </Modal>
     </div>

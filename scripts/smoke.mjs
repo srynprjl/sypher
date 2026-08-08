@@ -67,6 +67,32 @@ const api = async (path, { method = "GET", body, guest, noAdmin = false } = {}) 
   return { status: res.status, json };
 };
 
+// User-account calls (open registration) — sends only the user cookie.
+let userCookie = "";
+const uapi = async (path, { method = "GET", body } = {}) => {
+  const res = await fetch(BASE + "/api" + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(userCookie ? { Cookie: userCookie } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const setCookie = res.headers.get("set-cookie");
+  if (setCookie && setCookie.includes("nefonym_user")) userCookie = setCookie.split(";")[0];
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {}
+  return { status: res.status, json };
+};
+
+const registerUser = async (username, password) => {
+  userCookie = "";
+  const r = await uapi("/auth/register", { method: "POST", body: { username, password } });
+  return r;
+};
+
 try {
   await waitFor("listening");
   console.log("── server booted ──");
@@ -153,6 +179,75 @@ try {
   ok("admin can view tracking", r.status === 200 && r.json.session_id === guest && r.json.visits.length >= 1);
   r = await api("/admin/visits");
   ok("admin sees visits", r.status === 200 && r.json.length >= 1);
+
+  // ── User accounts: register / login / create server / join / public dir ──
+  r = await registerUser("alice", "password123");
+  ok("user register", r.status === 201 && r.json.username === "alice");
+  r = await registerUser("alice", "password123");
+  ok("duplicate register rejected", r.status === 409);
+  r = await uapi("/auth/login", { method: "POST", body: { username: "alice", password: "wrong" } });
+  ok("user login rejected", r.status === 401);
+  r = await uapi("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
+  ok("user login", r.status === 200 && r.json.username === "alice");
+  r = await uapi("/auth/me");
+  ok("user me", r.status === 200 && r.json.username === "alice");
+
+  r = await api("/servers", { guest, noAdmin: true });
+  ok("guests get empty server list", r.status === 200 && r.json.length === 0);
+  r = await api("/servers", { method: "POST", guest, body: { name: "no" } });
+  ok("guest cannot create server", r.status === 401);
+
+  r = await uapi("/servers", {
+    method: "POST",
+    body: { name: "Alice Hideout", description: "my place", cooldown_seconds: 2 },
+  });
+  ok("user creates server (link-only)", r.status === 201 && r.json.visibility === "link" && r.json.owner_id !== null, r.json.name);
+  const userServerId = r.json.id;
+  const detail = await uapi(`/servers/${userServerId}`);
+  ok("auto 'general' channel created", detail.status === 200 && detail.json.channels.some((c) => c.name === "general"));
+  const userChannelId = detail.json.channels[0].id;
+
+  r = await uapi("/servers");
+  ok("my servers includes owned", r.status === 200 && r.json.some((s) => s.id === userServerId));
+
+  r = await registerUser("bob", "password456");
+  ok("bob registers", r.status === 201);
+  r = await uapi(`/servers/${userServerId}`, {
+    method: "PATCH",
+    body: { visibility: "public" },
+  });
+  ok("non-owner cannot modify server", r.status === 403);
+
+  r = await uapi("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
+  ok("alice re-login", r.status === 200);
+  r = await uapi(`/servers/${userServerId}`, {
+    method: "PATCH",
+    body: { visibility: "public" },
+  });
+  ok("owner sets server public", r.status === 200 && r.json.visibility === "public");
+  r = await uapi("/servers/public");
+  ok("public directory lists it", r.status === 200 && r.json.some((s) => s.id === userServerId));
+
+  r = await api(`/channels/${userChannelId}/messages`, {
+    method: "POST",
+    guest,
+    body: { content: "guests can chat anywhere", display_name: "" },
+  });
+  ok("guest can message in any server", r.status === 201);
+
+  r = await uapi("/auth/login", { method: "POST", body: { username: "bob", password: "password456" } });
+  ok("bob re-login", r.status === 200);
+  r = await uapi(`/servers/${userServerId}/join`, { method: "POST" });
+  ok("user joins server", r.status === 200);
+  r = await uapi("/servers");
+  ok("joined server synced to my list", r.status === 200 && r.json.some((s) => s.id === userServerId));
+
+  r = await uapi("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
+  ok("alice logs back in to delete", r.status === 200);
+  r = await uapi(`/servers/${userServerId}`, { method: "DELETE" });
+  ok("owner can delete server", r.status === 200);
+  r = await uapi("/servers/public");
+  ok("server gone from directory", r.status === 200 && !r.json.some((s) => s.id === userServerId));
 
   await new Promise((res) => {
     const ws = new WebSocket(WS);

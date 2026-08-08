@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import {
   Activity,
   CreditCard,
+  Globe,
   Hash,
   LayoutDashboard,
+  Lock,
   LogOut,
   MessageSquare,
   Pencil,
@@ -63,7 +65,7 @@ export default function AdminPage() {
   const [allChannels, setAllChannels] = useState<Map<number, ChannelInfo[]>>(new Map());
 
   // forms
-  const [newServer, setNewServer] = useState({ name: "", description: "", cooldown: "5" });
+  const [newServer, setNewServer] = useState({ name: "", description: "", cooldown: "5", visibility: "public" });
   const [newChannel, setNewChannel] = useState({ name: "", topic: "" });
   const [msg, setMsg] = useState("");
 
@@ -190,7 +192,7 @@ export default function AdminPage() {
         {stats && (
           <span className="pill">
             <Activity className="h-3 w-3 text-accent" />
-            {stats.servers} servers · {stats.channels} channels · {stats.messages} messages · {stats.payments} fake payments
+            {stats.servers} servers · {stats.channels} channels · {stats.messages} messages · {stats.payments} fake payments · {stats.users} users
           </span>
         )}
         <div className="ml-auto flex items-center gap-2">
@@ -227,7 +229,7 @@ export default function AdminPage() {
             <div className="grid gap-3 md:grid-cols-2">
               <input className="input" placeholder="Server name" maxLength={60} value={newServer.name} onChange={(e) => setNewServer({ ...newServer, name: e.target.value })} />
               <input className="input" placeholder="Description (optional)" maxLength={240} value={newServer.description} onChange={(e) => setNewServer({ ...newServer, description: e.target.value })} />
-              <div className="flex items-center gap-2 md:col-span-2">
+              <div className="flex flex-wrap items-center gap-2 md:col-span-2">
                 <label className="text-xs font-semibold text-dim">Cooldown (s):</label>
                 <input
                   type="number"
@@ -237,6 +239,15 @@ export default function AdminPage() {
                   value={newServer.cooldown}
                   onChange={(e) => setNewServer({ ...newServer, cooldown: e.target.value })}
                 />
+                <label className="text-xs font-semibold text-dim">Visibility:</label>
+                <select
+                  className="input w-auto"
+                  value={newServer.visibility}
+                  onChange={(e) => setNewServer({ ...newServer, visibility: e.target.value })}
+                >
+                  <option value="public">Public (directory)</option>
+                  <option value="link">Link only</option>
+                </select>
                 <button
                   className="btn-primary"
                   onClick={async () => {
@@ -246,8 +257,9 @@ export default function AdminPage() {
                       name: newServer.name.trim(),
                       description: newServer.description.trim(),
                       cooldown_seconds: Math.max(0, Math.min(120, Number(newServer.cooldown) || 5)),
+                      visibility: newServer.visibility === "link" ? "link" : "public",
                     });
-                    setNewServer({ name: "", description: "", cooldown: "5" });
+                    setNewServer({ name: "", description: "", cooldown: "5", visibility: "public" });
                     await loadAll();
                   }}
                 >
@@ -291,6 +303,21 @@ export default function AdminPage() {
                   }}
                 >
                   <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  className={`btn-ghost !px-2.5 ${s.visibility === "public" ? "text-online" : ""}`}
+                  title={
+                    s.visibility === "public"
+                      ? "Public — anyone can find it in the directory"
+                      : "Link only — reachable via the invite link"
+                  }
+                  onClick={() =>
+                    void adminUpdateServer(s.id, {
+                      visibility: s.visibility === "public" ? "link" : "public",
+                    }).then(loadAll)
+                  }
+                >
+                  {s.visibility === "public" ? <Globe className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
                 </button>
                 <button
                   className="btn-danger"

@@ -1,5 +1,19 @@
 import { Link } from "react-router-dom";
-import { ChevronDown, Hash, Plus, ShieldCheck, Timer, Users } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Eye,
+  Hash,
+  Link2,
+  Lock,
+  LogIn,
+  LogOut,
+  Plus,
+  Settings,
+  ShieldCheck,
+  Timer,
+  Users,
+} from "lucide-react";
 import type { ChannelInfo, ServerInfo } from "../lib/types";
 import { hashGradient, initials } from "../lib/format";
 import { useApp } from "../lib/store";
@@ -14,6 +28,12 @@ interface Props {
   presence: number;
   onSelect: (id: number) => void;
   isAdmin: boolean;
+  canManage?: boolean;
+  onManage?: () => void;
+  onInvite?: () => void;
+  inviteCopied?: boolean;
+  onAuth?: (mode: "login" | "register") => void;
+  onLogout?: () => void;
   // mobile drawer extras (the server rail is hidden below lg)
   servers?: ServerInfo[];
   activeServerId?: number | null;
@@ -30,23 +50,58 @@ export default function ChannelSidebar({
   presence,
   onSelect,
   isAdmin,
+  canManage = false,
+  onManage,
+  onInvite,
+  inviteCopied = false,
+  onAuth,
+  onLogout,
   servers = [],
   activeServerId = null,
   onSelectServer,
 }: Props) {
-  const { name, admin } = useApp();
-  const [g1, g2] = hashGradient(name || "Anon");
+  const { name, admin, user, isLoggedIn } = useApp();
+  const [g1, g2] = hashGradient(user?.username || name || "Anon");
+  const displayName = user?.username || name || "Anon";
+  const visibility = servers.find((s) => s.id === activeServerId)?.visibility;
 
   return (
     <aside className="flex w-60 shrink-0 flex-col bg-panel">
       {/* server header */}
-      <button
-        title={description || serverName}
-        className="flex h-12 w-full shrink-0 items-center gap-1 border-b border-[#1f2124] px-4 text-left transition-colors hover:bg-panel2"
-      >
-        <span className="truncate text-[15px] font-semibold text-[#f2f3f5]">{serverName || "…"}</span>
-        <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-[#b5bac1]" />
-      </button>
+      <div className="flex h-12 w-full shrink-0 items-center gap-1 border-b border-[#1f2124] px-3 transition-colors hover:bg-panel2">
+        <span className="min-w-0 truncate text-[15px] font-semibold text-[#f2f3f5]" title={description || serverName}>
+          {serverName || "…"}
+        </span>
+        {visibility === "public" && (
+          <span title="Public server">
+            <Eye className="h-3.5 w-3.5 shrink-0 text-online" />
+          </span>
+        )}
+        {visibility === "link" && (
+          <span title="Link-only server">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-faint" />
+          </span>
+        )}
+        <ChevronDown className="h-4 w-4 shrink-0 text-[#b5bac1]" />
+        <span className="ml-auto flex shrink-0 items-center gap-0.5">
+          <button
+            onClick={onInvite}
+            title={inviteCopied ? "Invite link copied!" : "Copy invite link"}
+            className="rounded-[4px] p-1 text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+          >
+            {inviteCopied ? <Check className="h-4 w-4 text-online" /> : <Link2 className="h-4 w-4" />}
+          </button>
+          {canManage && (
+            <button
+              onClick={onManage}
+              title="Server settings"
+              className="rounded-[4px] p-1 text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          )}
+        </span>
+      </div>
 
       {/* server switcher — mobile only (the rail is hidden below lg) */}
       {servers.length > 1 && (
@@ -133,15 +188,30 @@ export default function ChannelSidebar({
           className="grid h-8 w-8 shrink-0 select-none place-items-center rounded-full text-[10px] font-bold text-white"
           style={{ background: `linear-gradient(135deg, ${g1}, ${g2})` }}
         >
-          {initials(name || "Anon")}
+          {initials(displayName)}
         </span>
         <div className="min-w-0 flex-1 leading-tight">
-          <p className="truncate text-[13px] font-semibold text-[#f2f3f5]">{name || "Anon"}</p>
+          <p className="truncate text-[13px] font-semibold text-[#f2f3f5]">{displayName}</p>
           <p className="truncate text-[10px] text-[#b5bac1]">
-            {admin ? `admin · ${admin.username}` : "guest"}
+            {user
+              ? `@${user.username}`
+              : admin
+                ? `admin · ${admin.username}`
+                : "guest"}
           </p>
         </div>
-        <Link to="/admin" title="Admin" className="grid h-8 w-8 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]">
+        <button
+          onClick={() => (isLoggedIn ? onLogout?.() : onAuth?.("login"))}
+          title={isLoggedIn ? "Log out" : "Log in / Sign up"}
+          className="grid h-8 w-8 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+        >
+          {isLoggedIn ? <LogOut className="h-5 w-5" /> : <LogIn className="h-5 w-5" />}
+        </button>
+        <Link
+          to="/admin"
+          title="Admin"
+          className="grid h-8 w-8 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+        >
           <ShieldCheck className={`h-5 w-5 ${isAdmin ? "text-accent" : ""}`} />
         </Link>
       </div>

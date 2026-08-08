@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Nefonym — the anonymous club. A PERN (PostgreSQL, Express, React, Node) realtime chat with Discord-style UI.",
+  "description": "Nefonym — the anonymous club. Realtime chat with Discord-style UI (React + Express + MySQL).",
   "engines": {
     "node": ">=18"
   },
@@ -26,7 +26,7 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "lucide-react": "^0.454.0",
-    "pg": "^8.13.1",
+    "mysql2": "^3.11.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",

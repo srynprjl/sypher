@@ -17,6 +17,8 @@ export default function App() {
           <main className="relative min-h-0 flex-1 pb-12">
             <Routes>
               <Route path="/" element={<ChatPage />} />
+              {/* invite link — e.g. https://host/s/42 opens that server */}
+              <Route path="/s/:id" element={<ChatPage />} />
               <Route path="/pay" element={<PayPage />} />
               <Route path="/admin" element={<AdminPage />} />
               <Route path="*" element={<ChatPage />} />

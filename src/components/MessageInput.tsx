@@ -15,9 +15,11 @@ interface Props {
 }
 
 export default function MessageInput({ channelName, cooldown, replyTo, onClearReply, onSend, onTyping, disabled }: Props) {
-  const { name, setName } = useApp();
+  const { name, setName, user } = useApp();
   const [text, setText] = useState("");
-  const [anon, setAnon] = useState(!name);
+  // Logged-in users default to sending as their account username; guests use
+  // their chosen display name or Anon.
+  const [anon, setAnon] = useState(!(user?.username || name));
   const [wait, setWait] = useState(0);
   const [sending, setSending] = useState(false);
   const [askName, setAskName] = useState(false);
@@ -26,11 +28,11 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
   const anonTouched = useRef(false); // user explicitly chose anon/named via the toggle
 
   // If a display name appears (e.g. picked in the welcome modal after this
-  // input mounted), stop defaulting to "Anon" unless the user explicitly
-  // chose to stay anonymous. This is why messages used to all send as "Anon".
+  // input mounted, or the user logs in), stop defaulting to "Anon" unless the
+  // user explicitly chose to stay anonymous.
   useEffect(() => {
-    if (!anonTouched.current && name.trim()) setAnon(false);
-  }, [name]);
+    if (!anonTouched.current && (user?.username || name).trim()) setAnon(false);
+  }, [user, name]);
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -38,7 +40,8 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
     return () => clearInterval(t);
   }, [wait]);
 
-  const effectiveName = anon ? "Anon" : name.trim() || "Anon";
+  const displayName = user?.username || name;
+  const effectiveName = anon ? "Anon" : displayName.trim() || "Anon";
 
   async function handleSend() {
     const content = text.trim();
@@ -76,9 +79,9 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
           title="Toggle between anonymous and your display name"
         >
           <User className="h-3.5 w-3.5" />
-          {anon ? "Sending as Anon" : `As ${name.trim() || "?"}`}
+          {anon ? "Sending as Anon" : `As ${displayName.trim() || "?"}`}
         </button>
-        {!anon && (
+        {!anon && !user && (
           <button
             onClick={() => {
               setDraftName(name);

@@ -6,7 +6,7 @@
 // - Online presence is tracked per channel (join / leave / ping heartbeat).
 
 import { WebSocketServer } from "ws";
-import { readAdminToken, verifyToken } from "./auth.mjs";
+import { readAdminToken, readUserToken, verifyToken } from "./auth.mjs";
 
 const TYPING_TTL = 3500; // ms a typing flag stays valid
 const FLUSH_INTERVAL = 700; // ms between typing broadcasts
@@ -43,6 +43,12 @@ export function createHub(server) {
   function adminFrom(req) {
     const token = readAdminToken({ cookies: parseCookies(req.headers.cookie) });
     return verifyToken(token);
+  }
+
+  function userFrom(req) {
+    const token = readUserToken({ cookies: parseCookies(req.headers.cookie) });
+    const u = verifyToken(token);
+    return u && u.role === "user" ? u : null;
   }
 
   function parseCookies(cookieHeader = "") {
@@ -114,7 +120,10 @@ export function createHub(server) {
   }, 25000);
 
   wss.on("connection", (ws, req) => {
-    const sessionId = guestIdFrom(req);
+    // Logged-in users share one presence identity ("u:<id>") across devices;
+    // guests keep their per-browser guest id.
+    const user = userFrom(req);
+    const sessionId = user ? `u:${user.sub}` : guestIdFrom(req);
     const admin = adminFrom(req);
     const state = {
       sessionId,

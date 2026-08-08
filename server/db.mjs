@@ -1,22 +1,27 @@
-// Nefonym data layer — PostgreSQL when DATABASE_URL is set, otherwise an
-// in-memory store so the app still runs in dev/demo mode (the frontend
-// shows a "demo mode" notice). Every method is async so both backends
-// share the same interface.
+// Nefonym data layer — MySQL when configured, otherwise an in-memory store
+// so the app still runs in dev/demo mode. Every method is async so both
+// backends share the same interface.
+//
+// MySQL connection (cPanel friendly):
+//   MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, MYSQL_DATABASE
+//   (or a single mysql:// URL in DATABASE_URL as a fallback)
+//   MYSQL_SSL=true to enable TLS (hosts that require it).
 
-import pg from "pg";
+import mysql from "mysql2/promise";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let pool = null;
 let mode = "memory";
-let dbError = null; // set when DATABASE_URL is provided but the connection failed
+let dbError = null; // set when MySQL is configured but the connection failed
 
 export const getDbError = () => dbError;
-let sequence = { servers: 0, channels: 0, messages: 0, admins: 0, payments: 0, visits: 0 };
+export const getMode = () => mode;
+
+let sequence = { servers: 0, channels: 0, messages: 0, admins: 0, payments: 0, visits: 0, users: 0, user_servers: 0 };
 const memory = {
   servers: [],
   channels: [],
@@ -24,19 +29,19 @@ const memory = {
   admins: [],
   payments: [],
   visits: [],
+  users: [],
+  user_servers: [],
 };
 
 // ── Demo-mode persistence ────────────────────────────────────────────
 // The in-memory store normally dies with the process, which made servers and
 // channels "disappear" on every restart. When not in test mode we snapshot the
 // store to data/db.json (gitignored) on each change and restore it on boot,
-// so demo data survives restarts. Set DATABASE_URL for real persistence.
+// so demo data survives restarts. Configure MySQL for real persistence.
 const DATA_DIR = path.join(__dirname, "..", "data");
 const DATA_FILE = path.join(DATA_DIR, "db.json");
 const persistent = process.env.NODE_ENV !== "test";
 
-// Written synchronously right after each mutation so nothing is lost even if
-// the process dies immediately (demo data is tiny — a few KB).
 function persistMemory() {
   if (!persistent) return;
   try {
@@ -59,6 +64,13 @@ function loadMemory() {
     memory.admins = Array.isArray(saved.admins) ? saved.admins : [];
     memory.payments = Array.isArray(saved.payments) ? saved.payments : [];
     memory.visits = Array.isArray(saved.visits) ? saved.visits : [];
+    memory.users = Array.isArray(saved.users) ? saved.users : [];
+    memory.user_servers = Array.isArray(saved.user_servers) ? saved.user_servers : [];
+    // Legacy demo data (pre-visibility) is admin-created → treat as public.
+    for (const s of memory.servers) {
+      if (typeof s.visibility !== "string") s.visibility = "public";
+      if (typeof s.owner_id !== "number" && s.owner_id !== null) s.owner_id = null;
+    }
     sequence = {
       servers: saved.seq?.servers ?? memory.servers.reduce((m, s) => Math.max(m, s.id), 0),
       channels: saved.seq?.channels ?? memory.channels.reduce((m, s) => Math.max(m, s.id), 0),
@@ -66,6 +78,8 @@ function loadMemory() {
       admins: saved.seq?.admins ?? memory.admins.reduce((m, s) => Math.max(m, s.id), 0),
       payments: saved.seq?.payments ?? memory.payments.reduce((m, s) => Math.max(m, s.id), 0),
       visits: saved.seq?.visits ?? memory.visits.reduce((m, s) => Math.max(m, s.id), 0),
+      users: saved.seq?.users ?? memory.users.reduce((m, s) => Math.max(m, s.id), 0),
+      user_servers: saved.seq?.user_servers ?? memory.user_servers.reduce((m, s) => Math.max(m, s.id), 0),
     };
     console.log(`[db] Demo store restored ${memory.servers.length} server(s) from data/db.json`);
   } catch (err) {
@@ -73,10 +87,27 @@ function loadMemory() {
   }
 }
 
-export const getMode = () => mode;
+function mysqlConfig() {
+  if (process.env.MYSQL_HOST) {
+    return {
+      host: process.env.MYSQL_HOST,
+      port: Number(process.env.MYSQL_PORT) || 3306,
+      user: process.env.MYSQL_USER,
+      password: process.env.MYSQL_PASSWORD || "",
+      database: process.env.MYSQL_DATABASE,
+      charset: "utf8mb4",
+      connectionLimit: 10,
+      ...(process.env.MYSQL_SSL === "true" ? { ssl: { rejectUnauthorized: false } } : {}),
+    };
+  }
+  if (process.env.DATABASE_URL) {
+    return { uri: process.env.DATABASE_URL, charset: "utf8mb4", connectionLimit: 10 };
+  }
+  return null;
+}
 
 async function runMigration(sql) {
-  // Schema contains only CREATE TABLE/INDEX statements → safe to split on ";".
+  // Schema contains only CREATE TABLE statements → safe to split on ";".
   for (const stmt of sql.split(";")) {
     const s = stmt.trim();
     if (s && !s.startsWith("--")) {
@@ -86,44 +117,42 @@ async function runMigration(sql) {
 }
 
 export async function initDb() {
-  if (process.env.DATABASE_URL) {
+  const cfg = mysqlConfig();
+  if (cfg) {
     try {
-      pool = new Pool({
-        connectionString: process.env.DATABASE_URL,
-        max: 10,
-        connectionTimeoutMillis: 5000,
-        ssl: { rejectUnauthorized: false },
-      });
+      pool = mysql.createPool({ ...cfg, waitForConnections: true, queueLimit: 0 });
       await pool.query("SELECT 1");
       const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
       await runMigration(schema); // CREATE TABLE IF NOT EXISTS — tables are auto-created here
-      mode = "postgres";
-      console.log("[db] Connected to PostgreSQL — schema applied (tables ensured).");
+      mode = "mysql";
+      console.log("[db] Connected to MySQL — schema applied (tables ensured).");
       return;
     } catch (err) {
       dbError = err.message;
-      console.error("[db] ⚠ DATABASE_URL is set but the PostgreSQL connection FAILED.");
+      console.error("[db] ⚠ MySQL is configured but the connection FAILED.");
       console.error("[db]    Reason:", err.message);
       console.error("[db]    No tables were created. Falling back to in-memory demo mode.");
-      console.error("[db]    Fix: verify host/port/db-name/user/password and that the DB is reachable, then restart.");
+      console.error("[db]    Fix: verify MYSQL_HOST/PORT/USER/PASSWORD/DATABASE (or DATABASE_URL) and that the DB is reachable, then restart.");
     }
   } else {
-    console.log("[db] No DATABASE_URL — using in-memory demo store (persistent to data/db.json).");
+    console.log("[db] No MySQL config — using in-memory demo store (persistent to data/db.json).");
   }
   mode = "memory";
   loadMemory();
 }
 
-export const q = (text, params) => pool.query(text, params);
+// MySQL helpers — select returns rows, run returns a ResultSetHeader.
+const select = async (sql, params = []) => (await pool.query(sql, params))[0];
+const run = async (sql, params = []) => (await pool.query(sql, params))[0];
 
 // ── Servers ──────────────────────────────────────────────────────────
 export async function listServers() {
-  if (mode === "postgres") {
-    const r = await q(
-      `SELECT s.*, (SELECT count(*)::int FROM channels c WHERE c.server_id = s.id) AS channel_count
+  if (mode === "mysql") {
+    const rows = await select(
+      `SELECT s.*, (SELECT COUNT(*) FROM channels c WHERE c.server_id = s.id) AS channel_count
        FROM servers s ORDER BY s.id`
     );
-    return r.rows;
+    return rows;
   }
   return memory.servers.map((s) => ({
     ...s,
@@ -131,22 +160,55 @@ export async function listServers() {
   }));
 }
 
+// Servers a logged-in user owns or has messaged in (sidebar, synced devices).
+export async function listMyServers(userId) {
+  if (mode === "mysql") {
+    return select(
+      `SELECT s.*, (SELECT COUNT(*) FROM channels c WHERE c.server_id = s.id) AS channel_count
+       FROM servers s
+       WHERE s.owner_id = ? OR s.id IN (SELECT server_id FROM user_servers WHERE user_id = ?)
+       ORDER BY s.id`,
+      [userId, userId]
+    );
+  }
+  const owned = memory.servers.filter((s) => s.owner_id === userId);
+  const joinedIds = new Set(memory.user_servers.filter((u) => u.user_id === userId).map((u) => u.server_id));
+  const joined = memory.servers.filter((s) => joinedIds.has(s.id));
+  return [...owned, ...joined.filter((j) => !owned.some((o) => o.id === j.id))].map((s) => ({
+    ...s,
+    channel_count: memory.channels.filter((c) => c.server_id === s.id).length,
+  }));
+}
+
+// The public directory — anyone can browse & join these.
+export async function listPublicServers() {
+  if (mode === "mysql") {
+    return select(
+      `SELECT s.*, (SELECT COUNT(*) FROM channels c WHERE c.server_id = s.id) AS channel_count
+       FROM servers s WHERE s.visibility = 'public' ORDER BY s.id`
+    );
+  }
+  return memory.servers.filter((s) => s.visibility === "public").map((s) => ({
+    ...s,
+    channel_count: memory.channels.filter((c) => c.server_id === s.id).length,
+  }));
+}
+
 export async function getServer(id) {
-  if (mode === "postgres") {
-    const r = await q("SELECT * FROM servers WHERE id = $1", [id]);
-    return r.rows[0] || null;
+  if (mode === "mysql") {
+    const rows = await select("SELECT * FROM servers WHERE id = ?", [id]);
+    return rows[0] || null;
   }
   return memory.servers.find((s) => s.id === id) || null;
 }
 
-export async function createServer({ name, description, icon_color, cooldown_seconds }) {
-  if (mode === "postgres") {
-    const r = await q(
-      `INSERT INTO servers (name, description, icon_color, cooldown_seconds)
-       VALUES ($1,$2,$3,$4) RETURNING *`,
-      [name, description, icon_color || "#22d3ee", cooldown_seconds]
+export async function createServer({ name, description, icon_color, cooldown_seconds, owner_id = null, visibility = "link" }) {
+  if (mode === "mysql") {
+    const res = await run(
+      "INSERT INTO servers (name, description, icon_color, cooldown_seconds, owner_id, visibility) VALUES (?,?,?,?,?,?)",
+      [name, description, icon_color || "#22d3ee", cooldown_seconds, owner_id, visibility]
     );
-    return r.rows[0];
+    return getServer(res.insertId);
   }
   const s = {
     id: ++sequence.servers,
@@ -154,6 +216,8 @@ export async function createServer({ name, description, icon_color, cooldown_sec
     description,
     icon_color: icon_color || "#22d3ee",
     cooldown_seconds,
+    owner_id,
+    visibility,
     created_at: new Date().toISOString(),
   };
   memory.servers.push(s);
@@ -162,17 +226,17 @@ export async function createServer({ name, description, icon_color, cooldown_sec
 }
 
 export async function updateServer(id, fields) {
-  if (mode === "postgres") {
+  if (mode === "mysql") {
     const sets = [];
     const vals = [];
     for (const [k, v] of Object.entries(fields)) {
-      sets.push(`${k} = $${vals.length + 1}`);
+      sets.push(`${k} = ?`);
       vals.push(v);
     }
     if (!sets.length) return getServer(id);
     vals.push(id);
-    const r = await q(`UPDATE servers SET ${sets.join(", ")} WHERE id = $${vals.length} RETURNING *`, vals);
-    return r.rows[0] || null;
+    await run(`UPDATE servers SET ${sets.join(", ")} WHERE id = ?`, vals);
+    return getServer(id);
   }
   const s = memory.servers.find((x) => x.id === id);
   if (!s) return null;
@@ -182,41 +246,38 @@ export async function updateServer(id, fields) {
 }
 
 export async function deleteServer(id) {
-  if (mode === "postgres") {
-    await q("DELETE FROM servers WHERE id = $1", [id]);
+  if (mode === "mysql") {
+    await run("DELETE FROM servers WHERE id = ?", [id]); // FK cascade removes channels/messages/memberships
     return;
   }
   const chans = memory.channels.filter((c) => c.server_id === id).map((c) => c.id);
   memory.messages = memory.messages.filter((m) => !chans.includes(m.channel_id));
   memory.channels = memory.channels.filter((c) => c.server_id !== id);
   memory.servers = memory.servers.filter((s) => s.id !== id);
+  memory.user_servers = memory.user_servers.filter((u) => u.server_id !== id);
   persistMemory();
 }
 
 // ── Channels ─────────────────────────────────────────────────────────
 export async function listChannels(serverId) {
-  if (mode === "postgres") {
-    const r = await q("SELECT * FROM channels WHERE server_id = $1 ORDER BY id", [serverId]);
-    return r.rows;
+  if (mode === "mysql") {
+    return select("SELECT * FROM channels WHERE server_id = ? ORDER BY id", [serverId]);
   }
   return memory.channels.filter((c) => c.server_id === serverId);
 }
 
 export async function getChannel(id) {
-  if (mode === "postgres") {
-    const r = await q("SELECT * FROM channels WHERE id = $1", [id]);
-    return r.rows[0] || null;
+  if (mode === "mysql") {
+    const rows = await select("SELECT * FROM channels WHERE id = ?", [id]);
+    return rows[0] || null;
   }
   return memory.channels.find((c) => c.id === id) || null;
 }
 
 export async function createChannel({ server_id, name, topic }) {
-  if (mode === "postgres") {
-    const r = await q(
-      "INSERT INTO channels (server_id, name, topic) VALUES ($1,$2,$3) RETURNING *",
-      [server_id, name, topic || ""]
-    );
-    return r.rows[0];
+  if (mode === "mysql") {
+    const res = await run("INSERT INTO channels (server_id, name, topic) VALUES (?,?,?)", [server_id, name, topic || ""]);
+    return getChannel(res.insertId);
   }
   const c = {
     id: ++sequence.channels,
@@ -231,17 +292,17 @@ export async function createChannel({ server_id, name, topic }) {
 }
 
 export async function updateChannel(id, fields) {
-  if (mode === "postgres") {
+  if (mode === "mysql") {
     const sets = [];
     const vals = [];
     for (const [k, v] of Object.entries(fields)) {
-      sets.push(`${k} = $${vals.length + 1}`);
+      sets.push(`${k} = ?`);
       vals.push(v);
     }
     if (!sets.length) return getChannel(id);
     vals.push(id);
-    const r = await q(`UPDATE channels SET ${sets.join(", ")} WHERE id = $${vals.length} RETURNING *`, vals);
-    return r.rows[0] || null;
+    await run(`UPDATE channels SET ${sets.join(", ")} WHERE id = ?`, vals);
+    return getChannel(id);
   }
   const c = memory.channels.find((x) => x.id === id);
   if (!c) return null;
@@ -251,8 +312,8 @@ export async function updateChannel(id, fields) {
 }
 
 export async function deleteChannel(id) {
-  if (mode === "postgres") {
-    await q("DELETE FROM channels WHERE id = $1", [id]);
+  if (mode === "mysql") {
+    await run("DELETE FROM channels WHERE id = ?", [id]);
     return;
   }
   memory.messages = memory.messages.filter((m) => m.channel_id !== id);
@@ -261,32 +322,32 @@ export async function deleteChannel(id) {
 }
 
 // ── Messages ─────────────────────────────────────────────────────────
-function publicMessage(m, guestId) {
+function publicMessage(m, identityId) {
   return {
     id: m.id,
     channel_id: m.channel_id,
     sender_id: m.sender_id,
     display_name: m.display_name,
-    is_anon: m.is_anon,
+    is_anon: Boolean(m.is_anon),
     content: m.content,
     reply_to: m.reply_to,
     created_at: m.created_at,
     edited_at: m.edited_at,
-    mine: m.sender_id === guestId,
+    mine: m.sender_id === identityId,
   };
 }
 
-export async function hydrateReplies(msgs, guestId) {
+export async function hydrateReplies(msgs, identityId) {
   const out = [];
   for (const m of msgs) {
-    const pm = publicMessage(m, guestId);
+    const pm = publicMessage(m, identityId);
     if (m.reply_to) {
       const parent = await getMessage(m.reply_to);
       pm.reply = parent
         ? {
             id: parent.id,
             display_name: parent.display_name,
-            is_anon: parent.is_anon,
+            is_anon: Boolean(parent.is_anon),
             content: parent.content,
             created_at: parent.created_at,
           }
@@ -297,45 +358,42 @@ export async function hydrateReplies(msgs, guestId) {
   return out;
 }
 
-export async function getMessages(channelId, { before = null, limit = 40 }) {
-  if (mode === "postgres") {
+export async function getMessages(channelId, { before = null, limit = 40 } = {}) {
+  if (mode === "mysql") {
     const params = [channelId];
-    let sql = "SELECT * FROM messages WHERE channel_id = $1";
+    let sql = "SELECT * FROM messages WHERE channel_id = ?";
     if (before) {
-      sql += " AND id < $2 ORDER BY id DESC LIMIT $3";
+      sql += " AND id < ? ORDER BY id DESC LIMIT ?";
       params.push(before, limit);
     } else {
-      sql += " ORDER BY id DESC LIMIT $2";
+      sql += " ORDER BY id DESC LIMIT ?";
       params.push(limit);
     }
-    const r = await q(sql, params);
-    return r.rows.reverse();
+    const rows = await select(sql, params);
+    return rows.reverse(); // newest-last → oldest-first for the UI
   }
   // memory.messages is insertion-ordered (oldest → newest), so the last `limit`
-  // items ARE the newest — returned as-is (oldest → newest). The Postgres path
-  // orders DESC then reverses for the same result. (A stray .reverse() here used
-  // to return newest-first, which made the chat render newest at the top.)
+  // items ARE the newest — returned as-is (oldest → newest).
   let msgs = memory.messages.filter((m) => m.channel_id === channelId);
   if (before) msgs = msgs.filter((m) => m.id < before);
   return msgs.slice(-limit);
 }
 
 export async function getMessage(id) {
-  if (mode === "postgres") {
-    const r = await q("SELECT * FROM messages WHERE id = $1", [id]);
-    return r.rows[0] || null;
+  if (mode === "mysql") {
+    const rows = await select("SELECT * FROM messages WHERE id = ?", [id]);
+    return rows[0] || null;
   }
   return memory.messages.find((m) => m.id === id) || null;
 }
 
 export async function createMessage({ channel_id, sender_id, display_name, is_anon, content, reply_to, ip_hash }) {
-  if (mode === "postgres") {
-    const r = await q(
-      `INSERT INTO messages (channel_id, sender_id, display_name, is_anon, content, reply_to, ip_hash)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [channel_id, sender_id, display_name, is_anon, content, reply_to || null, ip_hash]
+  if (mode === "mysql") {
+    const res = await run(
+      "INSERT INTO messages (channel_id, sender_id, display_name, is_anon, content, reply_to, ip_hash) VALUES (?,?,?,?,?,?,?)",
+      [channel_id, sender_id, display_name, is_anon ? 1 : 0, content, reply_to || null, ip_hash]
     );
-    return r.rows[0];
+    return getMessage(res.insertId);
   }
   const m = {
     id: ++sequence.messages,
@@ -355,12 +413,9 @@ export async function createMessage({ channel_id, sender_id, display_name, is_an
 }
 
 export async function updateMessage(id, { content }) {
-  if (mode === "postgres") {
-    const r = await q(
-      "UPDATE messages SET content = $2, edited_at = now() WHERE id = $1 RETURNING *",
-      [id, content]
-    );
-    return r.rows[0] || null;
+  if (mode === "mysql") {
+    await run("UPDATE messages SET content = ?, edited_at = CURRENT_TIMESTAMP(3) WHERE id = ?", [content, id]);
+    return getMessage(id);
   }
   const m = memory.messages.find((x) => x.id === id);
   if (!m) return null;
@@ -371,8 +426,8 @@ export async function updateMessage(id, { content }) {
 }
 
 export async function deleteMessage(id) {
-  if (mode === "postgres") {
-    await q("DELETE FROM messages WHERE id = $1", [id]);
+  if (mode === "mysql") {
+    await run("DELETE FROM messages WHERE id = ?", [id]);
     return;
   }
   memory.messages = memory.messages.filter((m) => m.id !== id);
@@ -381,28 +436,26 @@ export async function deleteMessage(id) {
 
 // ── Admins ───────────────────────────────────────────────────────────
 export async function countAdmins() {
-  if (mode === "postgres") {
-    const r = await q("SELECT count(*)::int AS n FROM admins");
-    return r.rows[0].n;
+  if (mode === "mysql") {
+    const rows = await select("SELECT COUNT(*) AS n FROM admins");
+    return Number(rows[0].n);
   }
   return memory.admins.length;
 }
 
 export async function findAdmin(username) {
-  if (mode === "postgres") {
-    const r = await q("SELECT * FROM admins WHERE lower(username) = lower($1)", [username]);
-    return r.rows[0] || null;
+  if (mode === "mysql") {
+    const rows = await select("SELECT * FROM admins WHERE LOWER(username) = LOWER(?)", [username]);
+    return rows[0] || null;
   }
   return memory.admins.find((a) => a.username.toLowerCase() === username.toLowerCase()) || null;
 }
 
 export async function createAdmin({ username, password_hash }) {
-  if (mode === "postgres") {
-    const r = await q(
-      "INSERT INTO admins (username, password_hash) VALUES ($1,$2) RETURNING *",
-      [username, password_hash]
-    );
-    return r.rows[0];
+  if (mode === "mysql") {
+    const res = await run("INSERT INTO admins (username, password_hash) VALUES (?,?)", [username, password_hash]);
+    const rows = await select("SELECT * FROM admins WHERE id = ?", [res.insertId]);
+    return rows[0];
   }
   const a = { id: ++sequence.admins, username, password_hash, created_at: new Date().toISOString() };
   memory.admins.push(a);
@@ -410,15 +463,56 @@ export async function createAdmin({ username, password_hash }) {
   return a;
 }
 
+// ── Users (open registration accounts) ───────────────────────────────
+export async function findUser(username) {
+  if (mode === "mysql") {
+    const rows = await select("SELECT * FROM users WHERE username = ?", [username]);
+    return rows[0] || null;
+  }
+  return memory.users.find((u) => u.username === username) || null;
+}
+
+export async function createUser({ username, password_hash }) {
+  if (mode === "mysql") {
+    try {
+      const res = await run("INSERT INTO users (username, password_hash) VALUES (?,?)", [username, password_hash]);
+      const rows = await select("SELECT * FROM users WHERE id = ?", [res.insertId]);
+      return rows[0];
+    } catch (err) {
+      if (err && (err.code === "ER_DUP_ENTRY" || err.errno === 1062)) return null; // username taken
+      throw err;
+    }
+  }
+  if (memory.users.some((u) => u.username === username)) return null;
+  const u = { id: ++sequence.users, username, password_hash, created_at: new Date().toISOString() };
+  memory.users.push(u);
+  persistMemory();
+  return u;
+}
+
+// ── User ↔ server memberships (cross-device sidebar sync) ────────────
+export async function joinServer(userId, serverId) {
+  if (mode === "mysql") {
+    // INSERT IGNORE: joining twice is a no-op.
+    await run("INSERT IGNORE INTO user_servers (user_id, server_id) VALUES (?,?)", [userId, serverId]);
+    return;
+  }
+  if (!memory.user_servers.some((u) => u.user_id === userId && u.server_id === serverId)) {
+    memory.user_servers.push({ id: ++sequence.user_servers, user_id: userId, server_id: serverId, created_at: new Date().toISOString() });
+    persistMemory();
+  }
+}
+
 // ── Payments ─────────────────────────────────────────────────────────
 export async function createPayment(p) {
-  if (mode === "postgres") {
-    const r = await q(
+  if (mode === "mysql") {
+    const res = await run(
       `INSERT INTO payments (name, email, card_brand, card_last4, card_hash, expiry, cvv_hash, amount, status, ip, user_agent)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       [p.name, p.email, p.card_brand, p.card_last4, p.card_hash, p.expiry, p.cvv_hash, p.amount, p.status, p.ip, p.user_agent]
     );
-    return r.rows[0];
+    const rows = await select("SELECT * FROM payments WHERE id = ?", [res.insertId]);
+    return rows[0];
   }
   const pay = {
     id: ++sequence.payments,
@@ -431,19 +525,18 @@ export async function createPayment(p) {
 }
 
 export async function listPayments(limit = 100) {
-  if (mode === "postgres") {
-    const r = await q("SELECT * FROM payments ORDER BY id DESC LIMIT $1", [limit]);
-    return r.rows;
+  if (mode === "mysql") {
+    return select("SELECT * FROM payments ORDER BY id DESC LIMIT ?", [limit]);
   }
   return memory.payments.slice(-limit).reverse();
 }
 
 // ── Visits (tracking) ────────────────────────────────────────────────
 export async function addVisit(v) {
-  if (mode === "postgres") {
-    await q(
+  if (mode === "mysql") {
+    await run(
       `INSERT INTO visits (session_id, ip, country, region, city, user_agent, platform, path)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+       VALUES (?,?,?,?,?,?,?,?)`,
       [v.session_id, v.ip, v.country, v.region, v.city, v.user_agent, v.platform, v.path]
     );
     return;
@@ -453,38 +546,41 @@ export async function addVisit(v) {
 }
 
 export async function getVisits(sessionId, limit = 50) {
-  if (mode === "postgres") {
-    const r = await q(
-      "SELECT * FROM visits WHERE session_id = $1 ORDER BY id DESC LIMIT $2",
-      [sessionId, limit]
-    );
-    return r.rows;
+  if (mode === "mysql") {
+    return select("SELECT * FROM visits WHERE session_id = ? ORDER BY id DESC LIMIT ?", [sessionId, limit]);
   }
   return memory.visits.filter((v) => v.session_id === sessionId).slice(-limit).reverse();
 }
 
 export async function listVisits(limit = 200) {
-  if (mode === "postgres") {
-    const r = await q("SELECT * FROM visits ORDER BY id DESC LIMIT $1", [limit]);
-    return r.rows;
+  if (mode === "mysql") {
+    return select("SELECT * FROM visits ORDER BY id DESC LIMIT ?", [limit]);
   }
   return memory.visits.slice(-limit).reverse();
 }
 
 export async function countStats() {
-  if (mode === "postgres") {
-    const [s, c, m, p] = await Promise.all([
-      q("SELECT count(*)::int AS n FROM servers"),
-      q("SELECT count(*)::int AS n FROM channels"),
-      q("SELECT count(*)::int AS n FROM messages"),
-      q("SELECT count(*)::int AS n FROM payments"),
+  if (mode === "mysql") {
+    const [s, c, m, p, u] = await Promise.all([
+      select("SELECT COUNT(*) AS n FROM servers"),
+      select("SELECT COUNT(*) AS n FROM channels"),
+      select("SELECT COUNT(*) AS n FROM messages"),
+      select("SELECT COUNT(*) AS n FROM payments"),
+      select("SELECT COUNT(*) AS n FROM users"),
     ]);
-    return { servers: s.rows[0].n, channels: c.rows[0].n, messages: m.rows[0].n, payments: p.rows[0].n };
+    return {
+      servers: Number(s[0].n),
+      channels: Number(c[0].n),
+      messages: Number(m[0].n),
+      payments: Number(p[0].n),
+      users: Number(u[0].n),
+    };
   }
   return {
     servers: memory.servers.length,
     channels: memory.channels.length,
     messages: memory.messages.length,
     payments: memory.payments.length,
+    users: memory.users.length,
   };
 }

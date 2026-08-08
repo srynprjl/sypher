@@ -52,7 +52,9 @@ await sleep(700);
 
 ({ child, out } = await boot());
 ok("restored from data/db.json", out.includes("restored"), "boot log");
-r = await fetch(`${BASE}/api/servers`);
+// Admin-created servers default to public, so the public directory proves the
+// server survived (guests no longer get servers from GET /api/servers).
+r = await fetch(`${BASE}/api/servers/public`);
 const list = await r.json();
 ok("server survived restart", r.status === 200 && list.some((s) => s.id === sid && s.name === "Persistent Lounge"), JSON.stringify(list.map((s) => s.name)));
 child.kill("SIGTERM");

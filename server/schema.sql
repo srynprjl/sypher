@@ -1,73 +1,106 @@
--- Nefonym PostgreSQL schema
--- Auto-applied on boot when DATABASE_URL is reachable (see server/db.mjs).
+-- Nefonym MySQL schema
+-- Auto-applied on boot when MySQL is reachable (see server/db.mjs).
+-- All tables are InnoDB + utf8mb4 so emoji/latin text both work on cPanel.
 
 CREATE TABLE IF NOT EXISTS servers (
-  id SERIAL PRIMARY KEY,
-  name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60),
-  description TEXT NOT NULL DEFAULT '' CHECK (char_length(description) <= 240),
-  icon_color TEXT NOT NULL DEFAULT '#22d3ee',
-  cooldown_seconds INT NOT NULL DEFAULT 5 CHECK (cooldown_seconds BETWEEN 0 AND 120),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(60) NOT NULL,
+  description VARCHAR(240) NOT NULL DEFAULT '',
+  icon_color VARCHAR(16) NOT NULL DEFAULT '#22d3ee',
+  cooldown_seconds INT NOT NULL DEFAULT 5,
+  -- NULL = created by an admin; otherwise the users.id of the creator.
+  owner_id INT NULL,
+  -- 'link'  = only reachable via the invite link (default for user-created)
+  -- 'public'= listed in the public directory so anyone can find & join it
+  visibility VARCHAR(10) NOT NULL DEFAULT 'link',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_servers_owner (owner_id),
+  INDEX idx_servers_visibility (visibility)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- User accounts (open registration). A user can create servers and their
+-- "servers I messaged" list syncs across devices via user_servers below.
+CREATE TABLE IF NOT EXISTS users (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(32) NOT NULL UNIQUE,
+  password_hash VARCHAR(100) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Servers a user has messaged in / joined (cross-device sidebar sync).
+CREATE TABLE IF NOT EXISTS user_servers (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  server_id INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_user_server (user_id, server_id),
+  CONSTRAINT fk_us_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_us_server FOREIGN KEY (server_id) REFERENCES servers(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS channels (
-  id SERIAL PRIMARY KEY,
-  server_id INT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
-  name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60),
-  topic TEXT NOT NULL DEFAULT '' CHECK (char_length(topic) <= 160),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_channels_server ON channels(server_id);
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  server_id INT NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  topic VARCHAR(160) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_channels_server (server_id),
+  CONSTRAINT fk_ch_server FOREIGN KEY (server_id) REFERENCES servers(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS messages (
-  id SERIAL PRIMARY KEY,
-  channel_id INT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-  sender_id TEXT NOT NULL,
-  display_name TEXT NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 32),
-  is_anon BOOLEAN NOT NULL DEFAULT TRUE,
-  content TEXT NOT NULL CHECK (char_length(content) BETWEEN 1 AND 4000),
-  reply_to INT REFERENCES messages(id) ON DELETE SET NULL,
-  ip_hash TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  edited_at TIMESTAMPTZ
-);
-CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at DESC);
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  channel_id INT NOT NULL,
+  -- Guest uuid for anonymous visitors, or "u:<user_id>" for logged-in users
+  -- (so their edit/delete rights follow them across devices).
+  sender_id VARCHAR(80) NOT NULL,
+  display_name VARCHAR(32) NOT NULL,
+  is_anon TINYINT(1) NOT NULL DEFAULT 1,
+  content TEXT NOT NULL,
+  reply_to INT NULL,
+  ip_hash VARCHAR(32) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  edited_at DATETIME(3) NULL,
+  INDEX idx_messages_channel (channel_id, created_at),
+  CONSTRAINT fk_msg_channel FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE,
+  CONSTRAINT fk_msg_reply FOREIGN KEY (reply_to) REFERENCES messages(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS admins (
-  id SERIAL PRIMARY KEY,
-  username TEXT UNIQUE NOT NULL CHECK (char_length(username) BETWEEN 2 AND 32),
-  password_hash TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(32) NOT NULL UNIQUE,
+  password_hash VARCHAR(100) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Fake payments logged from the joke checkout. Card data is hashed —
 -- never store real card numbers.
 CREATE TABLE IF NOT EXISTS payments (
-  id SERIAL PRIMARY KEY,
-  name TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
-  email TEXT NOT NULL DEFAULT '',
-  card_brand TEXT NOT NULL DEFAULT 'unknown',
-  card_last4 TEXT NOT NULL,
-  card_hash TEXT NOT NULL,
-  expiry TEXT NOT NULL DEFAULT '',
-  cvv_hash TEXT NOT NULL,
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  email VARCHAR(120) NOT NULL DEFAULT '',
+  card_brand VARCHAR(20) NOT NULL DEFAULT 'unknown',
+  card_last4 VARCHAR(4) NOT NULL,
+  card_hash VARCHAR(64) NOT NULL,
+  expiry VARCHAR(5) NOT NULL DEFAULT '',
+  cvv_hash VARCHAR(64) NOT NULL,
   amount INT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'received',
-  ip TEXT NOT NULL DEFAULT '',
-  user_agent TEXT NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+  status VARCHAR(20) NOT NULL DEFAULT 'received',
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  user_agent VARCHAR(300) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS visits (
-  id SERIAL PRIMARY KEY,
-  session_id TEXT NOT NULL,
-  ip TEXT NOT NULL DEFAULT '',
-  country TEXT NOT NULL DEFAULT '',
-  region TEXT NOT NULL DEFAULT '',
-  city TEXT NOT NULL DEFAULT '',
-  user_agent TEXT NOT NULL DEFAULT '',
-  platform TEXT NOT NULL DEFAULT '',
-  path TEXT NOT NULL DEFAULT '',
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_visits_session ON visits(session_id);
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  session_id VARCHAR(80) NOT NULL,
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  country VARCHAR(64) NOT NULL DEFAULT '',
+  region VARCHAR(64) NOT NULL DEFAULT '',
+  city VARCHAR(64) NOT NULL DEFAULT '',
+  user_agent VARCHAR(300) NOT NULL DEFAULT '',
+  platform VARCHAR(24) NOT NULL DEFAULT '',
+  path VARCHAR(200) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_visits_session (session_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

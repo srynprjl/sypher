@@ -1,8 +1,9 @@
 # Nefonym — the anonymous club
 
-A **PERN** (PostgreSQL · Express · React · Node) realtime chat app with a Discord-inspired UI — but no
-account required. Anyone can drop in, pick a name (or stay **Anon**), and start talking. The admin gets
-full control: multiple servers, channels, per-server message cooldowns, moderation powers, and a paper
+A realtime chat app with a Discord-inspired UI. Anyone can drop in as a **guest**, pick a name (or stay
+**Anon**), and start talking — no account required. Register a free account and you get more powers:
+**create servers**, make them **public or link-only**, share invite links, and your server list **syncs
+across every device**. The admin still has full control: every server, channel, cooldown, and a paper
 trail of everything the site logs.
 
 > 💸 Yes, that golden bar at the bottom is a **joke payment page** — “Pay $999 to join the club”. No money
@@ -12,19 +13,25 @@ trail of everything the site logs.
 
 ## Features
 
-- **No signup chat** — guests send messages instantly as *Anon* or with a chosen display name
+- **Guest chat, zero signup** — send messages instantly as *Anon* or with a display name
+- **User accounts (open registration)** — username + password, free; used to create servers and sync
+  your server list across devices
+- **Create your own server** — logged-in users create servers with a **link-only** or **public**
+  visibility, share the invite link (`/s/<id>`), rename, change the cooldown, or delete it later
+- **Public directory** — public servers are listed for everyone to browse and join with one click
+- **Servers I messaged, remembered** — guests get a sidebar of servers they've joined (saved in
+  localStorage); logged-in users get the same list **synced to their account** (any device)
 - **Discord-style layout** — server rail, channel sidebar, chat, member presence panel
-- **Realtime** — WebSockets push new/edit/deleted messages, **“X people are typing…**” indicators and
-  online member counts instantly
+- **Realtime** — WebSockets push new/edit/deleted messages, **“X people are typing…”** and online counts
 - **Reply & edit** — reply to any message (quoted), edit your own, delete your own
-- **Admin powers** — admin login, create/rename/delete servers & channels, set a **per-server cooldown**
-  (default 5s) and char limit is fixed at **4000 chars**, delete *any* message
+- **Admin powers** — admin login, create/rename/delete servers & channels, per-server cooldown
+  (default 5s), 4000-char limit, delete *any* message
 - **Tracking (admin-only)** — every session logs IP, approximate geo-location, browser/device and page
-  visits. Only the site admin can view this data (admin console → **Footprints**); guests never see it
-- **Joke payment** — always-visible “Pay $999 to join the club” ad → fake checkout → fake success. Fields
-  are logged server-side (card/CVV stored only as SHA-256 hashes, last-4 only)
-- **Graceful degradation** — if the backend is unreachable, the frontend still renders and shows a clear
-  “Backend inactive” banner instead of a blank page
+  visits. Only admins view it (admin console → **Footprints**)
+- **Joke payment** — always-visible “Pay $999” ad → fake checkout → fake success. Fields are logged
+  server-side (card/CVV stored only as SHA-256 hashes, last-4 only)
+- **Graceful degradation** — if the backend is unreachable the frontend still renders with a clear
+  “Backend inactive” banner
 
 ## Tech stack
 
@@ -32,7 +39,7 @@ trail of everything the site logs.
 | -------- | ----------------------------------------------------------- |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion      |
 | Backend  | Node.js, Express, `ws` WebSockets                            |
-| Database | PostgreSQL (`pg`) — with an automatic in-memory fallback     |
+| Database | MySQL (`mysql2`) — with an automatic in-memory fallback      |
 | Security | Helmet, express-rate-limit, bcrypt, JWT httpOnly cookies, parameterized SQL |
 
 ---
@@ -41,34 +48,38 @@ trail of everything the site logs.
 
 ```bash
 npm install        # or: bun install
-cp env.example .env   # fill in DATABASE_URL, JWT_SECRET, ADMIN_USERNAME, ADMIN_PASSWORD
+cp env.example .env   # fill in MYSQL_HOST/USER/PASSWORD/DATABASE (or DATABASE_URL), JWT_SECRET, admin creds
 npm run dev        # Vite on :3000, API+WS on :3001 (proxied)
 ```
 
 - Frontend: `http://localhost:3000`
-- If `DATABASE_URL` is missing/unreachable the server falls back to an **in-memory store** (demo mode —
-  everything works, and data **survives restarts** via a gitignored `data/db.json`; delete that file to
-  reset). Set `DATABASE_URL` for a real PostgreSQL backend.
-- **Tables are created automatically** the first time the app boots with a reachable `DATABASE_URL`
-  (`server/schema.sql` runs `CREATE TABLE IF NOT EXISTS` — no manual migration, ever). The boot log says
-  `Connected to PostgreSQL — schema applied`. You can also open `/api/health` — `"db": "postgres"` means
-  connected (tables exist), `"db": "memory"` means demo mode. The server loads backend vars from either
-  `.env` **or** `.env.local` (`.env.local` wins, matching Vite's convention).
+- **Tables are created automatically** the first time the app boots with a reachable MySQL config
+  (`server/schema.sql` runs `CREATE TABLE IF NOT EXISTS` — no manual migration, ever). Boot log says
+  `Connected to MySQL — schema applied`. Check `/api/health` — `"db": "mysql"` means connected,
+  `"db": "memory"` means demo mode (and `dbError` says why if the connection failed).
+- If MySQL is missing/unreachable the server falls back to an **in-memory store** (demo mode — everything
+  works, and data **survives restarts** via a gitignored `data/db.json`; delete that file to reset).
 
 ### Environment variables
 
-| Variable          | Required | Purpose                                                                 |
-| ----------------- | -------- | ----------------------------------------------------------------------- |
-| `DATABASE_URL`    | prod     | PostgreSQL connection string. Omit → in-memory demo mode.               |
-| `JWT_SECRET`      | prod     | Secret for admin session tokens. Generate: `openssl rand -hex 48`.      |
-| `ADMIN_USERNAME`  | yes*     | Bootstrap admin username (created on first boot if the table is empty). |
-| `ADMIN_PASSWORD`  | yes*     | Bootstrap admin password. Make it strong.                               |
-| `PORT`            | host     | Injected by the host (cPanel / Freebuff). Production binds here.        |
-| `BACKEND_PORT`    | optional | Overrides the backend port (dev uses `PORT + 1` automatically).         |
-| `VITE_API_URL`    | separate | Frontend-only (build time). Base URL of the API. Unset → same origin.   |
-| `VITE_WS_URL`     | optional | Frontend-only (build time). WS URL; derived from `VITE_API_URL` if unset.|
-| `CORS_ORIGIN`     | separate | Backend-only. Comma-separated frontend origins to allow, or `*`.        |
-| `COOKIE_SECURE`   | optional | Backend-only. `false` if the backend URL is plain http.                 |
+| Variable          | Required | Purpose                                                                   |
+| ----------------- | -------- | ------------------------------------------------------------------------- |
+| `MYSQL_HOST`      | prod     | MySQL host (cPanel: usually `localhost`).                                 |
+| `MYSQL_PORT`      | optional | MySQL port (default `3306`).                                              |
+| `MYSQL_USER`      | prod     | MySQL user.                                                               |
+| `MYSQL_PASSWORD`  | prod     | MySQL password.                                                           |
+| `MYSQL_DATABASE`  | prod     | MySQL database name (cPanel names it like `user_nefonym`).                |
+| `MYSQL_SSL`       | optional | `true` if your host requires TLS.                                         |
+| `DATABASE_URL`    | alt      | Alternative to the five `MYSQL_*` fields: a single `mysql://` URL.         |
+| `JWT_SECRET`      | prod     | Secret for admin & user session tokens. Generate: `openssl rand -hex 48`. |
+| `ADMIN_USERNAME`  | yes*     | Bootstrap admin username (created on first boot if the table is empty).   |
+| `ADMIN_PASSWORD`  | yes*     | Bootstrap admin password. Make it strong.                                 |
+| `PORT`            | host     | Injected by the host (cPanel / Freebuff). Production binds here.          |
+| `BACKEND_PORT`    | optional | Overrides the backend port (dev uses `PORT + 1` automatically).           |
+| `VITE_API_URL`    | separate | Frontend-only (build time). Base URL of the API. Unset → same origin.     |
+| `VITE_WS_URL`     | optional | Frontend-only (build time). WS URL; derived from `VITE_API_URL` if unset. |
+| `CORS_ORIGIN`     | separate | Backend-only. Comma-separated frontend origins to allow, or `*`.          |
+| `COOKIE_SECURE`   | optional | Backend-only. `false` if the backend URL is plain http.                   |
 
 \* Without admin credentials you cannot log in to the admin console.
 
@@ -83,19 +94,19 @@ npm run dev        # Vite on :3000, API+WS on :3001 (proxied)
 | `npm run dev:api`  | Backend only (Express + WS)                             |
 | `npm run build`    | Builds the frontend into `dist/`                        |
 | `npm start`        | Production: serves `dist/` **and** the API/WS from one Express process |
+| `npm run smoke`    | Full integration test suite (boots the API in-memory)   |
 
 ---
 
-## Hosting on cPanel (Node.js app + PostgreSQL)
+## Hosting on cPanel (Node.js app + MySQL)
 
-cPanel runs Node apps through **“Setup Node.js App”** (Passenger). Steps:
+cPanel runs Node apps through **“Setup Node.js App”** (Passenger), and MySQL is built into cPanel.
 
 ### 1. Prepare the code
 
 1. Push this repo to your git host and clone it into the hosting account (or upload a zip and extract it
-   into, e.g., `public_html/nefonym` or `nodeapp/nefonym`).
-2. On your machine (or any Node machine), build the frontend **before** uploading — or run the build on
-   the server after `npm install`:
+   into, e.g., `nodeapp/nefonym`).
+2. Build the frontend **before** uploading — or run the build on the server after `npm install`:
 
    ```bash
    npm install
@@ -105,19 +116,15 @@ cPanel runs Node apps through **“Setup Node.js App”** (Passenger). Steps:
    Upload everything **including `dist/`** and `node_modules/` (or run `npm install` inside the app dir
    via **Terminal** in cPanel).
 
-### 2. Create the PostgreSQL database
+### 2. Create the MySQL database
 
-1. cPanel → **PostgreSQL Databases**.
+1. cPanel → **MySQL Databases**.
 2. Create a database (e.g. `cpaneluser_nefonym`) and a user (e.g. `cpaneluser_nfuser`).
 3. Add the user to the database and **grant ALL PRIVILEGES**.
-4. Note the connection string:
+4. Note these four values: host (usually `localhost`), database name, user, password.
 
-   ```
-   postgresql://cpaneluser_nfuser:PASSWORD@localhost:5432/cpaneluser_nefonym
-   ```
-
-   > The schema (tables) is created **automatically** the first time the app boots with a valid
-   > `DATABASE_URL` — no manual import needed.
+   > The schema (tables) is created **automatically** the first time the app boots with a valid MySQL
+   > config — no manual import needed.
 
 ### 3. Register the Node.js app
 
@@ -129,28 +136,33 @@ cPanel runs Node apps through **“Setup Node.js App”** (Passenger). Steps:
    - **Application startup file:** `server/index.mjs`  ← must point at the server entry
 3. In the **Environment variables** section add:
 
-   | Key              | Value                                                                 |
-   | ---------------- | --------------------------------------------------------------------- |
-   | `NODE_ENV`       | `production`                                                          |
-   | `DATABASE_URL`   | `postgresql://cpaneluser_nfuser:PASSWORD@localhost:5432/cpaneluser_nefonym` |
-   | `JWT_SECRET`     | a long random string (`openssl rand -hex 48`)                         |
-   | `ADMIN_USERNAME` | your admin username                                                   |
-   | `ADMIN_PASSWORD` | a strong admin password                                               |
+   | Key              | Value                                    |
+   | ---------------- | ---------------------------------------- |
+   | `NODE_ENV`       | `production`                             |
+   | `MYSQL_HOST`     | `localhost`                              |
+   | `MYSQL_PORT`     | `3306`                                   |
+   | `MYSQL_USER`     | your MySQL user                          |
+   | `MYSQL_PASSWORD` | your MySQL password                      |
+   | `MYSQL_DATABASE` | your MySQL database name                 |
+   | `JWT_SECRET`     | a long random string (`openssl rand -hex 48`) |
+   | `ADMIN_USERNAME` | your admin username                      |
+   | `ADMIN_PASSWORD` | a strong admin password                  |
 
-   (Alternatively drop a `.env` file in the app root with the same keys — the server loads it via dotenv.)
+   (Alternatively drop a `.env` file in the app root with the same keys — the server loads `.env` and
+   `.env.local`, with `.env.local` winning.)
 
 4. Click **Create** / **Restart**.
-5. If you want to run it via the cPanel application manager entry point: the app serves the built
-   `dist/` **and** the API from the same process, so the URL is exactly `https://your-app-url` — no extra
-   port or path.
+5. The app serves the built `dist/` **and** the API from the same process, so the URL is exactly
+   `https://your-app-url` — no extra port or path.
 
 ### 4. First login
 
-1. Open your app URL → click **Admin** (or go to `/admin`).
-2. Log in with the `ADMIN_USERNAME` / `ADMIN_PASSWORD` you set.
-3. Create a **server**, then a **channel**, and start talking. The joke ad is always visible; `/pay` is
-   the fake checkout. Footprint data (IPs/locations/visits) is visible only to you, in **Footprints**
-   under the admin console.
+1. Open your app URL → click **Admin** (or go to `/admin`) and log in with the `ADMIN_USERNAME` /
+   `ADMIN_PASSWORD` you set. Admin-created servers default to **public** so everyone can find them.
+2. Visitors can register an account (bottom-left user icon) and **create their own servers**, choosing
+   **link-only** or **public**, and share the invite link.
+3. The joke ad is always visible; `/pay` is the fake checkout. Footprint data (IPs/locations/visits) is
+   visible only to you, in **Footprints** under the admin console.
 
 ### Troubleshooting (cPanel)
 
@@ -162,22 +174,23 @@ node scripts/cpanel-check.mjs
 ```
 
 It prints PASS/FAIL for everything that matters (Node version, `dist/` presence, env vars — **without
-showing their values** —, the port the server will bind, and PostgreSQL connectivity) and tells you
-exactly what to fix.
+showing their values** —, the port the server will bind, and MySQL connectivity) and tells you exactly
+what to fix.
 
 - **Blank page / 502:** make sure `server/index.mjs` is the startup file and that `npm run build` output
   (`dist/`) exists in the app root.
 - **Wrong port / 502:** the server binds the port Passenger routes to when it sees a built `dist/` (or
-  `NODE_ENV=production`). If it still binds the wrong port, your `dist/` may be missing — build it with
-  `npm run build` inside the app dir, then restart.
-- **“DATABASE_URL is set but the PostgreSQL connection FAILED”** in the app logs: the connection string is
-  wrong (host/port/db-name/user/password), the DB user lacks privileges, or the DB is unreachable. **No
-  tables are created until it connects** — fix it and restart. Success looks like `[db] Connected to
-  PostgreSQL — schema applied`. `/api/health` also reports the failure reason as `dbError`.
+  `NODE_ENV=production`). Missing `dist/` = wrong port = 502. Build it, then restart.
+- **“⚠ MySQL is configured but the connection FAILED”** in the app logs: one of `MYSQL_HOST` /
+  `MYSQL_PORT` / `MYSQL_USER` / `MYSQL_PASSWORD` / `MYSQL_DATABASE` is wrong, or the DB is unreachable.
+  **No tables are created until it connects** — fix it and restart. Success looks like `[db] Connected to
+  MySQL — schema applied`. `/api/health` also reports the failure reason as `dbError`.
+- **“Access denied for user…”**: double-check the MySQL username/password and that the user was added to
+  the database with ALL PRIVILEGES in **MySQL Databases**.
 - **Ports:** cPanel/Passenger injects `PORT` automatically — don’t set it manually unless you know what
   you’re doing.
-- **HTTPS:** if your site is behind http (not https), admin cookies still work (sameSite=lax); prefer
-  HTTPS on the URL for security.
+- **HTTPS:** prefer HTTPS on the URL; admin/user cookies work fine on http (sameSite=lax) but are
+  Secure-only when hosting the frontend separately.
 
 ---
 
@@ -200,11 +213,11 @@ Three pieces make them talk:
    origin. Example: `VITE_API_URL=https://api.yourdomain.com`. (Leave unset and it behaves exactly as
    before: same-origin via the dev proxy or `npm start`.)
 2. **`CORS_ORIGIN`** — set on the **backend** to the exact frontend URL(s) it should accept, e.g.
-   `CORS_ORIGIN=https://nefonym.yourdomain.com` (comma-separate more). This also flips the admin/guest
+   `CORS_ORIGIN=https://nefonym.yourdomain.com` (comma-separate more). This also flips the admin/user/guest
    cookies to `SameSite=None; Secure` so the browser will send them cross-site.
-3. **HTTPS on the backend URL** — required once cookies are `Secure` (every cPanel/Netlify/Render URL
-   has free SSL). If your backend is stuck on plain http, set `COOKIE_SECURE=false` (admin login then
-   won't persist cross-origin — acceptable for a dev test only).
+3. **HTTPS on the backend URL** — required once cookies are `Secure` (every cPanel/Netlify/Render URL has
+   free SSL). If your backend is stuck on plain http, set `COOKIE_SECURE=false` (logins then won't persist
+   cross-origin — acceptable for a dev test only).
 
 The WebSocket needs no extra config: the frontend derives `wss://` from `VITE_API_URL` (or you can pin
 `VITE_WS_URL` explicitly) and passes the guest id as `?gid=` so presence works even before the cookie
@@ -226,31 +239,23 @@ round-trip.
    - Application root: `nodeapp/nefonym`
    - Startup file: `server/index.mjs`
    - Application URL: your API subdomain (e.g. `api.yourdomain.com`)
-3. Environment variables for the Node app:
+3. Environment variables for the Node app: the same MySQL/JWT/admin keys as the single-app section, plus
+   `CORS_ORIGIN=https://nefonym.yourdomain.com` (your exact frontend URL).
 
-   | Key              | Value                                                                    |
-   | ---------------- | ------------------------------------------------------------------------ |
-   | `NODE_ENV`       | `production`                                                             |
-   | `DATABASE_URL`   | your PostgreSQL connection string                                        |
-   | `JWT_SECRET`     | a long random string                                                     |
-   | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | your admin credentials                                        |
-   | `CORS_ORIGIN`    | `https://nefonym.yourdomain.com` (exact frontend URL)                    |
-
-4. Done. Visit the frontend URL — it talks to the backend through `VITE_API_URL`. Admin login works
+4. Done. Visit the frontend URL — it talks to the backend through `VITE_API_URL`. Admin/user login works
    because both sides are on HTTPS and cookies are `SameSite=None`.
 
-> 📦 **Prefer one cPanel app?** That's still fully supported — see the single-app section above. The
-> only difference is whether `VITE_API_URL`/`CORS_ORIGIN` are set.
+> 📦 **Prefer one cPanel app?** That's still fully supported — see the single-app section above.
 
 ### Option B — Any static host + any Node host (Netlify / Vercel + Render / Railway / Fly)
 
-1. **Backend:** deploy the repo to Render/Railway/Fly as a Node service with start command
-   `npm start` (or `node server/index.mjs` with `NODE_ENV=production`). Set the env vars above plus
-   `CORS_ORIGIN`.
+1. **Backend:** deploy the repo to Render/Railway/Fly as a Node service with start command `npm start`
+   (or `node server/index.mjs` with `NODE_ENV=production`). Set the env vars above plus `CORS_ORIGIN`.
 2. **Frontend:** deploy to Netlify/Vercel with build command `npm run build`, output directory `dist`,
    and environment variable `VITE_API_URL=https://<your-backend-host>`. Point your domain at it.
 3. Add a redirect rule so unknown paths return `index.html` (Netlify: `/* /index.html 200`; Vercel:
-   `rewrites: [{ "source": "/(.*)", "destination": "/index.html" }]`).
+   `rewrites: [{ "source": "/(.*)", "destination": "/index.html" }]`). This matters for invite links
+   (`/s/42`) when the frontend is hosted separately.
 
 ### Sanity checklist (separate hosting)
 
@@ -275,7 +280,7 @@ git push origin main
 
 - **Fresh clone, first push:** set the remote once — `git remote add origin <repo-url>` — then push with
   `git push -u origin main`.
-- **Never commit secrets.** `.env` is gitignored, so `DATABASE_URL`, `JWT_SECRET` and the admin password
+- **Never commit secrets.** `.env` is gitignored, so `MYSQL_PASSWORD`, `JWT_SECRET` and the admin password
   stay off GitHub. Keep real values in the host's env UI (or a server-side `.env` you never upload).
 - **`dist/` is gitignored on purpose.** The built frontend is *regenerated* on the server — it is never
   committed, so a git clone never contains it. That's why every deploy runs `npm run build`.
@@ -320,10 +325,13 @@ The loop is always: **change → push → pull → install → build → restart
 ## Security notes
 
 - SQL is fully parameterized; message content is rendered as text (React escapes HTML).
-- Passwords hashed with bcrypt; admin sessions are JWTs in **httpOnly** cookies (12h expiry).
-- Rate limits on login (12/15min), message sending (60/min/IP) and the payment endpoint (5/10min/IP).
+- Passwords hashed with bcrypt; admin and user sessions are JWTs in **httpOnly** cookies (12h admin /
+  30d user).
+- Rate limits on login & registration (12/15min), message sending (60/min/IP) and the payment endpoint
+  (5/10min/IP).
 - Per-server send cooldown is enforced server-side, not just in the UI.
-- Edit/delete is ownership-checked server-side — you can only touch your own messages unless you’re admin.
+- Edit/delete is ownership-checked server-side — you can only touch your own messages unless you're admin.
+- Server management (rename, visibility, delete) is owner-or-admin only.
 - Card numbers & CVVs from the joke checkout are stored **only as SHA-256 hashes** (last-4 kept for the
   laugh). This is a joke page; real payments would need a real processor.
 - IPs are logged for abuse prevention; tracking data is visible **only to the admin** (admin console →
