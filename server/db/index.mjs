@@ -1,4 +1,4 @@
-// Nefonym data layer core — owns the MySQL pool, the in-memory demo store,
+// Sypher data layer core — owns the MySQL pool, the in-memory demo store,
 // demo-mode persistence, and the schema migration. Domain modules under
 // ./ (servers, channels, messages, …) import the shared bits from here and
 // implement the actual queries. Keeping the store state in one module avoids
@@ -29,7 +29,16 @@ export const getDbError = () => dbError;
 export const getMode = () => mode;
 export const newId = () => crypto.randomUUID();
 
-export const sequence = { channels: 0, messages: 0, payments: 0, visits: 0, users: 0, user_servers: 0 };
+export const sequence = {
+  channels: 0,
+  messages: 0,
+  payments: 0,
+  visits: 0,
+  users: 0,
+  user_servers: 0,
+  conversations: 0,
+  dm_messages: 0,
+};
 export const memory = {
   servers: [],
   channels: [],
@@ -38,6 +47,8 @@ export const memory = {
   visits: [],
   users: [],
   user_servers: [],
+  conversations: [],
+  dm_messages: [],
 };
 
 // ── Demo-mode persistence ────────────────────────────────────────────
@@ -78,6 +89,7 @@ function loadMemory() {
       if (typeof s.visibility !== "string") s.visibility = "public";
       if (typeof s.welcome_text !== "string") s.welcome_text = "";
       if (s.owner_id !== null && s.owner_id !== undefined && typeof s.owner_id !== "number") s.owner_id = null;
+      if (s.slug === undefined) s.slug = null; // post-encryption/feature fields
     }
     for (const c of memory.channels) c.server_id = String(c.server_id);
     for (const u of memory.user_servers) {
@@ -86,6 +98,13 @@ function loadMemory() {
     }
     for (const u of memory.users) {
       if (u.role !== "admin") u.role = "user";
+      if (u.custom_badge === undefined) u.custom_badge = null;
+    }
+    for (const m of memory.messages) {
+      if (m.content_enc === undefined) m.content_enc = null;
+    }
+    for (const d of memory.dm_messages) {
+      if (d.content_enc === undefined) d.content_enc = null;
     }
     sequence.channels = saved.seq?.channels ?? memory.channels.reduce((m, s) => Math.max(m, s.id), 0);
     sequence.messages = saved.seq?.messages ?? memory.messages.reduce((m, s) => Math.max(m, s.id), 0);
@@ -93,6 +112,8 @@ function loadMemory() {
     sequence.visits = saved.seq?.visits ?? memory.visits.reduce((m, s) => Math.max(m, s.id), 0);
     sequence.users = saved.seq?.users ?? memory.users.reduce((m, s) => Math.max(m, s.id), 0);
     sequence.user_servers = saved.seq?.user_servers ?? memory.user_servers.reduce((m, s) => Math.max(m, s.id), 0);
+    sequence.conversations = saved.seq?.conversations ?? memory.conversations.reduce((m, s) => Math.max(m, s.id), 0);
+    sequence.dm_messages = saved.seq?.dm_messages ?? memory.dm_messages.reduce((m, s) => Math.max(m, s.id), 0);
     console.log(`[db] Demo store restored ${memory.servers.length} server(s) from data/db.json`);
   } catch (err) {
     console.warn("[db] could not load demo data:", err.message);
@@ -162,10 +183,26 @@ async function migrateExistingDb() {
   if (!(await hasColumn("messages", "attachment"))) {
     await pool.query("ALTER TABLE messages ADD COLUMN attachment TEXT NULL AFTER reply_to");
   }
+  // At-rest encrypted message body (AES-256-GCM) — new rows write content_enc.
+  if (!(await hasColumn("messages", "content_enc"))) {
+    await pool.query("ALTER TABLE messages ADD COLUMN content_enc TEXT NULL AFTER content");
+  }
+  // User self-set badge.
+  if (!(await hasColumn("users", "custom_badge"))) {
+    await pool.query("ALTER TABLE users ADD COLUMN custom_badge VARCHAR(24) NULL AFTER role");
+  }
+  // Custom invite-link slug (unique; NULL = uuid link).
+  if (!(await hasColumn("servers", "slug"))) {
+    await pool.query("ALTER TABLE servers ADD COLUMN slug VARCHAR(64) NULL AFTER visibility");
+    await pool.query("ALTER TABLE servers ADD UNIQUE KEY uq_servers_slug (slug)");
+  }
 }
 
 export async function initDb() {
-  const cfg = mysqlConfig();
+  // DB_MODE=memory forces the demo store even when MySQL is configured and
+  // reachable — used by the smoke suite (scripts/smoke.mjs) so tests always
+  // run against a clean, isolated store no matter what .env says.
+  const cfg = process.env.DB_MODE === "memory" ? null : mysqlConfig();
   if (cfg) {
     try {
       pool = mysql.createPool({ ...cfg, waitForConnections: true, queueLimit: 0 });

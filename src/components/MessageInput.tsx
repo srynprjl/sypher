@@ -6,10 +6,15 @@
 //   🎙 voice  (MediaRecorder → uploads a webm voice note)
 // Sends {content, display_name, attachment?} through the parent's onSend,
 // which owns the TanStack send mutation + cooldown handling.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FileUp, ImagePlus, Loader2, Mic, MicOff, Smile, User, X } from "lucide-react";
-import EmojiPicker from "emoji-picker-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { FileUp, ImagePlus, Loader2, Mic, MicOff, Send, Smile, User, X } from "lucide-react";
 import { useApp } from "../lib/store";
+import { readPrefs, THEMES } from "../lib/theme";
+
+// The emoji picker is the single heaviest dependency (~600 KB) and is only
+// needed while the popover is open — code-split it so it loads on first use
+// instead of shipping in the main bundle (keeps the chat snappy).
+const EmojiPicker = lazy(() => import("emoji-picker-react"));
 import Modal from "./Modal";
 import { compressImage, formatBytes, remoteToFile, startVoiceRecording } from "../lib/media";
 import { uploadFile } from "../lib/api";
@@ -184,7 +189,7 @@ export default function MessageInput({ channelName, channelId, cooldown, replyTo
   }
 
   return (
-    <div className="px-4 pb-6">
+    <div className="px-3 pb-3 sm:pb-4">
       {/* compose settings row */}
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs">
         <button
@@ -256,7 +261,7 @@ export default function MessageInput({ channelName, channelId, cooldown, replyTo
 
       {/* input box */}
       <div
-        className={`relative flex items-end gap-1 rounded-2xl border border-edge/70 bg-inputbg px-4 py-2.5 transition focus-within:border-accent/60 focus-within:shadow-input ${
+        className={`relative flex items-end gap-1 rounded-2xl border border-edge/70 bg-inputbg px-3 py-1.5 transition focus-within:border-accent/60 focus-within:shadow-input ${
           disabled || wait > 0 ? "opacity-50" : ""
         }`}
       >
@@ -266,9 +271,9 @@ export default function MessageInput({ channelName, channelId, cooldown, replyTo
           title="Attach a file or image (images are compressed)"
           onClick={() => fileRef.current?.click()}
           disabled={uploading || !channelId}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-dim transition-colors hover:bg-panel2"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-dim transition-colors hover:bg-panel2"
         >
-          {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-6 w-6" />}
+          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
         </button>
 
         <textarea
@@ -288,7 +293,7 @@ export default function MessageInput({ channelName, channelId, cooldown, replyTo
               void handleSend();
             }
           }}
-          className="min-h-[36px] flex-1 resize-none bg-transparent px-1 text-[15px] leading-6 text-ink outline-none placeholder:text-faint"
+          className="min-h-[32px] flex-1 resize-none bg-transparent px-1 text-sm leading-5 text-ink outline-none placeholder:text-faint"
         />
 
         {/* voice message */}
@@ -296,19 +301,19 @@ export default function MessageInput({ channelName, channelId, cooldown, replyTo
           title={recording ? "Stop & send voice note" : "Record a voice note (max 60s)"}
           onClick={() => void handleVoice()}
           disabled={!channelId}
-          className={`relative grid h-9 w-9 shrink-0 place-items-center rounded-xl transition-colors ${
+          className={`relative grid h-8 w-8 shrink-0 place-items-center rounded-xl transition-colors ${
             recording ? "bg-danger text-white" : "text-dim hover:bg-panel2"
           }`}
         >
           {recording ? (
             <>
-              <MicOff className="h-5 w-5" />
-              <span className="absolute -top-1.5 -right-1.5 rounded-md bg-danger px-1 text-[9px] font-bold text-white">
+              <MicOff className="h-4 w-4" />
+              <span className="absolute -top-1.5 -right-1.5 rounded-md bg-danger px-1 text-[8px] font-bold text-white">
                 {recSeconds}
               </span>
             </>
           ) : (
-            <Mic className="h-5 w-5" />
+            <Mic className="h-4 w-4" />
           )}
         </button>
 
@@ -319,11 +324,21 @@ export default function MessageInput({ channelName, channelId, cooldown, replyTo
             setPickerOpen((v) => !v);
             setPickerTab("emoji");
           }}
-          className={`hidden h-9 w-9 shrink-0 place-items-center rounded-xl transition-colors sm:grid ${
+          className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl transition-colors ${
             pickerOpen ? "bg-panel2 text-ink" : "text-dim hover:bg-panel2"
           }`}
         >
-          <Smile className="h-6 w-6" />
+          <Smile className="h-5 w-5" />
+        </button>
+
+        {/* send — mobile only (desktop sends with Enter); icon-only */}
+        <button
+          title="Send message"
+          onClick={() => void handleSend()}
+          disabled={(!text.trim() && !pending) || disabled || wait > 0 || sending}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-accent text-white transition enabled:hover:brightness-110 disabled:opacity-40 sm:hidden"
+        >
+          <Send className="h-4 w-4" />
         </button>
 
         {/* emoji/GIF popover */}
@@ -350,14 +365,16 @@ export default function MessageInput({ channelName, channelId, cooldown, replyTo
                 </button>
               </div>
               {pickerTab === "emoji" ? (
-                <EmojiPicker
-                  onEmojiClick={(e) => setText((t) => t + (e as { emoji: string }).emoji)}
-                  height={300}
-                  width="100%"
-                  theme={"dark" as never}
-                  previewConfig={{ showPreview: false }}
-                  skinTonesDisabled
-                />
+                <Suspense fallback={<p className="p-4 text-center text-xs text-dim">Loading emoji…</p>}>
+                  <EmojiPicker
+                    onEmojiClick={(e) => setText((t) => t + (e as { emoji: string }).emoji)}
+                    height={300}
+                    width="100%"
+                    theme={(THEMES.find((t) => t.id === readPrefs().theme)?.dark ? "dark" : "light") as never}
+                    previewConfig={{ showPreview: false }}
+                    skinTonesDisabled
+                  />
+                </Suspense>
               ) : GIPHY_KEY ? (
                 <div className="p-2">
                   <input

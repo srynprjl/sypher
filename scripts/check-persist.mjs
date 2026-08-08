@@ -22,7 +22,7 @@ const ok = (n, c, e = "") => {
 async function boot() {
   const child = spawn("node", ["server/index.mjs"], {
     cwd: ROOT,
-    env: { ...process.env, BACKEND_PORT: "3997", ADMIN_USERNAME: "admin", ADMIN_PASSWORD: "secret123" },
+    env: { ...process.env, BACKEND_PORT: "3997", DB_MODE: "memory", ADMIN_USERNAME: "admin", ADMIN_PASSWORD: "secret123" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";
@@ -43,13 +43,13 @@ let r = await fetch(`${BASE}/api/auth/login`, {
   body: JSON.stringify({ username: "admin", password: "secret123" }),
 });
 const setCookie = r.headers.get("set-cookie") || "";
-const cookie = setCookie.match(/(?:^|,\s*)nefonym_user=([^;,]+)/)?.[1] || "";
+const cookie = setCookie.match(/(?:^|,\s*)sypher_user=([^;,]+)/)?.[1] || "";
 const csrf = setCookie.match(/(?:^|,\s*)sypher_csrf=([^;,]+)/)?.[1] || "";
 r = await fetch(`${BASE}/api/admin/servers`, {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
-    Cookie: `nefonym_user=${cookie}`,
+    Cookie: `sypher_user=${cookie}`,
     "X-CSRF-Token": decodeURIComponent(csrf),
   },
   body: JSON.stringify({ name: "Persistent Lounge", description: "should survive", cooldown_seconds: 5 }),

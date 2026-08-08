@@ -3,9 +3,44 @@ import { Router } from "express";
 import * as dbChannels from "../db/channels.mjs";
 import * as dbServers from "../db/servers.mjs";
 import * as dbMessages from "../db/messages.mjs";
+import * as dbUsers from "../db/users.mjs";
 import { clientIp } from "../geo.mjs";
 import { clamp, enforceCooldown, hash, isAdminUser, MAX_MSG, msgLimiter, resolveIdentity } from "./helpers.mjs";
 import { deleteUploadByUrl, sanitizeAttachment } from "./upload.mjs";
+import { parseAttachment } from "../db/messages.mjs";
+
+// Identity badges shown next to a sender's name:
+//   ANON  — anonymous visitor (display name "Anon")
+//   GUEST — named visitor without an account
+//   USER  — logged-in account (default)
+//   OWNER — the account that owns this server
+//   ADMIN — role=admin
+//   <custom_badge> — the user's self-set badge replaces USER/OWNER/ADMIN
+async function attachBadges(msgs, server) {
+  const ids = [
+    ...new Set(
+      msgs
+        .filter((m) => typeof m.sender_id === "string" && m.sender_id.startsWith("u:"))
+        .map((m) => Number(m.sender_id.slice(2)))
+    ),
+  ];
+  const users = ids.length ? await dbUsers.getUsersByIds(ids) : [];
+  const byId = new Map(users.map((u) => [u.id, u]));
+  for (const m of msgs) {
+    if (m.is_anon) {
+      m.badge = "ANON";
+    } else if (typeof m.sender_id === "string" && m.sender_id.startsWith("u:")) {
+      const u = byId.get(Number(m.sender_id.slice(2)));
+      m.badge = !u
+        ? "GUEST"
+        : u.custom_badge ||
+          (u.role === "admin" ? "ADMIN" : server && Number(server.owner_id) === Number(u.id) ? "OWNER" : "USER");
+    } else {
+      m.badge = "GUEST";
+    }
+  }
+  return msgs;
+}
 
 export function messageRoutes(hub) {
   const router = Router();
@@ -18,6 +53,8 @@ export function messageRoutes(hub) {
     const limit = clamp(req.query.limit, 1, 100, 40);
     const msgs = await dbMessages.getMessages(channel.id, { before, limit });
     const hydrated = await dbMessages.hydrateReplies(msgs, ident.id);
+    const server = await dbServers.getServer(channel.server_id);
+    await attachBadges(hydrated, server);
     res.json({ messages: hydrated, hasMore: msgs.length === limit });
   });
 
@@ -64,6 +101,7 @@ export function messageRoutes(hub) {
     if (ident.kind === "user" && server) await dbServers.joinServer(ident.userId, server.id);
 
     const [hydrated] = await dbMessages.hydrateReplies([msg], ident.id);
+    await attachBadges([hydrated], server); // badges are attached in-place
     hub.broadcastToChannel(channel.id, { type: "message:new", message: hydrated });
     res.status(201).json(hydrated);
   });
@@ -92,6 +130,9 @@ export function messageRoutes(hub) {
       return res.status(400).json({ error: `Message too long (max ${MAX_MSG} characters)` });
     const updated = await dbMessages.updateMessage(ctx.msg.id, { content: text });
     const [hydrated] = await dbMessages.hydrateReplies([updated], ctx.ident.id);
+    const channel = await dbChannels.getChannel(ctx.msg.channel_id);
+    const server = channel ? await dbServers.getServer(channel.server_id) : null;
+    await attachBadges([hydrated], server); // badges are attached in-place
     hub.broadcastToChannel(ctx.msg.channel_id, { type: "message:update", message: hydrated });
     res.json(hydrated);
   });
@@ -100,8 +141,11 @@ export function messageRoutes(hub) {
     const ctx = await canModify(req, res);
     if (!ctx) return;
     await dbMessages.deleteMessage(ctx.msg.id);
-    // Free the stored file when an attached message is deleted.
-    if (ctx.msg.attachment) deleteUploadByUrl(ctx.msg.attachment.url);
+    // Free the stored file when an attached message is deleted. In MySQL mode
+    // ctx.msg.attachment is the raw TEXT column (a JSON string), so normalize
+    // it first — otherwise files would orphan on disk.
+    const att = parseAttachment(ctx.msg.attachment);
+    if (att?.url) deleteUploadByUrl(att.url);
     hub.broadcastToChannel(ctx.msg.channel_id, {
       type: "message:delete",
       id: ctx.msg.id,

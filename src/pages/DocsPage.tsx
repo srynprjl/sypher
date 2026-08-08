@@ -23,7 +23,10 @@ const SECTIONS: DocSection[] = [
         </p>
         <p>
           Accounts are optional (open registration): guests use localStorage for their sidebar; logged-in users get their
-          servers synced across devices and can create servers.
+          servers synced across devices, can create servers, and can message each other privately. Every message — channel
+          or DM — is <strong>encrypted at rest</strong> (AES-256-GCM, key from <code>JWT_SECRET</code>), and senders carry
+          a badge (<code>OWNER</code> / <code>ADMIN</code> / <code>USER</code> / <code>ANON</code> / <code>GUEST</code> or
+          a custom badge you set in Settings). Servers can have a custom invite link (<code>/c/your-slug</code>).
         </p>
         <h3>Stack</h3>
         <ul>
@@ -36,10 +39,12 @@ const SECTIONS: DocSection[] = [
         <pre>{`server/            Express API + WS hub (plain .mjs, no build step)
   index.mjs       entry: port rules, helmet, CORS, static dist/, bootstrap admin
   auth.mjs        bcrypt + JWT sessions + CSRF token minting
-  ws.mjs          realtime hub: channels, presence, typing, voice rooms
+  crypto.mjs      AES-256-GCM at-rest encryption for message content
+  ws.mjs          realtime hub: channels, presence, typing, voice rooms, dm:new
   schema.sql      MySQL schema (auto-applied on boot)
   db/             data layer: index (pool/store/migrations) + domain modules
-  routes/         API routers: auth, servers, messages, payments, tracking,
+                  (users, servers, channels, messages, dms, payments, stats)
+  routes/         API routers: auth, servers, messages, dms, payments, tracking,
                   admin, upload + helpers (validation, rate limits, csrf)
   geo.mjs         visitor geo lookup (optional)
 src/               React frontend (Vite)
@@ -79,8 +84,8 @@ ADMIN_PASSWORD=change-me
 npm run build      # production bundle into dist/
 npm start          # serve dist/ + API on :3001 (or $PORT)`}</pre>
         <h3>4. Verify</h3>
-        <pre>{`npm run smoke      # integration smoke tests (boots server on :3001)
-curl http://localhost:3001/api/health`}</pre>
+        <pre>{`npm run smoke      # integration smoke tests (boots an isolated server on :3999)
+curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
         <p>
           The admin account logs in through the normal login form — admins are just users with{" "}
           <code>role="admin"</code>, so there is one login for everyone.
@@ -99,6 +104,7 @@ curl http://localhost:3001/api/health`}</pre>
             <tr><td><code>PORT</code></td><td>HTTP port in production (cPanel injects this).</td></tr>
             <tr><td><code>BACKEND_PORT</code></td><td>Force the API port (dev hosting).</td></tr>
             <tr><td><code>JWT_SECRET</code></td><td><strong>Required in production.</strong> Signs session tokens. Change it and everyone is logged out.</td></tr>
+            <tr><td><code>ENCRYPTION_KEY</code></td><td>Separate key for at-rest message encryption (defaults to <code>JWT_SECRET</code>). Set a dedicated one so rotating <code>JWT_SECRET</code> never loses message history.</td></tr>
             <tr><td><code>ADMIN_USERNAME/PASSWORD</code></td><td>Bootstrap an admin user on first boot (role: admin).</td></tr>
             <tr><td><code>MYSQL_HOST/PORT/USER/PASSWORD/DATABASE</code></td><td>MySQL connection (cPanel-friendly).</td></tr>
             <tr><td><code>DATABASE_URL</code></td><td>Alternative single mysql:// URL.</td></tr>
@@ -127,6 +133,22 @@ curl http://localhost:3001/api/health`}</pre>
           <li>Sessions are 30-day <strong>JWT in an httpOnly cookie</strong> (SameSite=Lax same-origin, or SameSite=None+Secure with CORS_ORIGIN).</li>
           <li>Admins are users with <code>role="admin"</code> — one login, role carried in the JWT; admin routes are gated server-side.</li>
         </ul>
+        <h3>Encryption at rest</h3>
+        <p>
+          Message text (channel + DM) is encrypted with <strong>AES-256-GCM</strong> before it hits the database
+          (<code>server/crypto.mjs</code>): the row stores ciphertext in <code>content_enc</code>, the key derives from
+          <code>ENCRYPTION_KEY</code> (falling back to <code>JWT_SECRET</code>), and the API decrypts on read. Old rows
+          without <code>content_enc</code> read as plaintext so existing data keeps working. Set a dedicated
+          <code>ENCRYPTION_KEY</code> so rotating <code>JWT_SECRET</code> (which logs everyone out) never also locks your
+          message history — a rotated encryption key makes old ciphertext undecryptable by design.
+        </p>
+        <h3>Badges</h3>
+        <p>
+          Message headers show the sender's badge: <code>OWNER</code> (server creator), <code>ADMIN</code> (role),
+          <code>USER</code> (logged in), <code>ANON</code> / <code>GUEST</code> (no account). Users can override their badge
+          with a custom one from <code>/settings</code> (stored per-user, max 24 chars, letters/numbers/_ - +). Badges are
+          computed server-side and sent with each message (<code>attachBadges</code> in routes).
+        </p>
         <h3>CSRF protection (double-submit)</h3>
         <p>
           Each session mints a CSRF token stored <em>inside</em> the JWT and mirrored in a readable cookie. State-changing
@@ -258,8 +280,13 @@ curl http://localhost:3001/api/health`}</pre>
             <tr><td>GET</td><td><code>/api/auth/me</code></td><td>Current user or null</td></tr>
             <tr><td>GET/POST</td><td><code>/api/servers</code></td><td>List sidebar servers / create</td></tr>
             <tr><td>GET/PATCH/DELETE</td><td><code>/api/servers/:id</code></td><td>Detail / update / delete (owner or admin)</td></tr>
+            <tr><td>GET</td><td><code>/api/servers/slug/:slug</code></td><td>Resolve a custom invite link (<code>/c/:slug</code>)</td></tr>
             <tr><td>GET</td><td><code>/api/servers/public</code></td><td>Public directory</td></tr>
             <tr><td>POST</td><td><code>/api/servers/:id/join</code></td><td>Add to my synced sidebar</td></tr>
+            <tr><td>GET/POST</td><td><code>/api/dm/conversations</code></td><td>List DM threads / start one with <code>{"{userId}"}</code></td></tr>
+            <tr><td>GET/POST</td><td><code>/api/dm/conversations/:id/messages</code></td><td>DM history (encrypted at rest) / send (broadcasts <code>dm:new</code>)</td></tr>
+            <tr><td>GET</td><td><code>/api/users/by-username/:username</code></td><td>Resolve a handle to start a DM</td></tr>
+            <tr><td>PATCH</td><td><code>/api/me/badge</code></td><td>Set your custom chat badge (≤24 chars)</td></tr>
             <tr><td>GET/POST</td><td><code>/api/channels/:id/messages</code></td><td>List (paginated) / send (cooldown + limits)</td></tr>
             <tr><td>PATCH/DELETE</td><td><code>/api/messages/:id</code></td><td>Edit / delete (owner or admin; deletes files)</td></tr>
             <tr><td>POST</td><td><code>/api/upload</code></td><td>Multipart upload (file + channelId)</td></tr>

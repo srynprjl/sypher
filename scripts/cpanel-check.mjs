@@ -1,4 +1,4 @@
-// Nefonym cPanel diagnostic (`node scripts/cpanel-check.mjs` — run inside the
+// Sypher cPanel diagnostic (`node scripts/cpanel-check.mjs` — run inside the
 // app directory ON the cPanel server). Prints what the app will actually do on
 // boot: Node version, whether dist/ (the built frontend) exists, which env vars
 // are set (never their values), which port rule the server will use, and

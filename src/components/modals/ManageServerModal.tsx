@@ -35,6 +35,7 @@ export default function ManageServerModal({
     welcome_text: "",
     visibility: "link" as ServerVisibility,
     cooldown: "5",
+    slug: "",
   });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,6 +49,7 @@ export default function ManageServerModal({
         welcome_text: server.welcome_text || "",
         visibility: server.visibility,
         cooldown: String(server.cooldown_seconds),
+        slug: server.slug || "",
       });
       setErr(null);
     }
@@ -65,6 +67,8 @@ export default function ManageServerModal({
         welcome_text: form.welcome_text.trim(),
         cooldown_seconds: clampCooldown(form.cooldown),
         visibility: form.visibility,
+        // Custom invite link: /c/<slug>. Empty clears it back to the uuid link.
+        slug: form.slug.trim() ? form.slug.trim().toLowerCase() : null,
       });
       onClose();
     } catch (e) {
@@ -131,6 +135,24 @@ export default function ManageServerModal({
           />
         </div>
         <VisibilityPicker value={form.visibility} onChange={(v) => set("visibility", v)} isAdmin={isAdmin} />
+        <div>
+          <span className="label">Custom invite link</span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-dim">/c/</span>
+            <input
+              className="input flex-1"
+              placeholder="my-room"
+              maxLength={32}
+              value={form.slug}
+              onChange={(e) => set("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-faint">
+            {form.slug.trim()
+              ? `Shareable link: /c/${form.slug.trim().toLowerCase()} — empty it to use the default /s link.`
+              : "Set a short custom link like /c/my-room. Letters, numbers and dashes only."}
+          </p>
+        </div>
         {err && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{err}</p>}
         <button onClick={() => void submit()} disabled={busy} className="btn-primary w-full disabled:opacity-60">
           {busy ? "Saving…" : "Save changes"}

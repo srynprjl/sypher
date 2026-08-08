@@ -22,6 +22,7 @@ const child = spawn("node", ["server/index.mjs"], {
     ...process.env,
     BACKEND_PORT: String(PORT),
     NODE_ENV: "test",
+    DB_MODE: "memory", // always test against the clean in-memory store
     ADMIN_USERNAME: "admin",
     ADMIN_PASSWORD: "secret123",
   },
@@ -48,7 +49,7 @@ const waitFor = (needle, ms = 10000) =>
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// One cookie: nefonym_user (session) + sypher_csrf (double-submit CSRF token).
+// One cookie: sypher_user (session) + sypher_csrf (double-submit CSRF token).
 // Admins are users with role="admin", so the same cookie is used for admin and
 // user endpoints. Pass auth:false to act as an anonymous guest (the server
 // assigns a fresh guest id via X-Guest-Id). Authed state-changing requests echo
@@ -69,8 +70,8 @@ const api = async (path, { method = "GET", body, guest, auth = true, skipCsrf = 
   // Match each cookie by NAME — the joined Set-Cookie header can contain
   // several cookies in any order (session, csrf, guest…).
   const setCookie = res.headers.get("set-cookie") || "";
-  const sessionMatch = setCookie.match(/(?:^|,\s*)nefonym_user=([^;,]+)/);
-  if (sessionMatch) cookie = `nefonym_user=${sessionMatch[1]}`;
+  const sessionMatch = setCookie.match(/(?:^|,\s*)sypher_user=([^;,]+)/);
+  if (sessionMatch) cookie = `sypher_user=${sessionMatch[1]}`;
   const csrfMatch = setCookie.match(/(?:^|,\s*)sypher_csrf=([^;,]+)/);
   if (csrfMatch) csrf = decodeURIComponent(csrfMatch[1]);
   let json = null;
@@ -139,6 +140,8 @@ try {
     body: { content: "Hello world from anon", display_name: "" },
   });
   ok("send anon message", r.status === 201 && r.json.display_name === "Anon" && r.json.mine === true, r.json.display_name);
+  ok("anon badge is ANON", r.json.badge === "ANON", r.json.badge);
+  ok("message body round-trips (encryption)", r.json.content === "Hello world from anon");
   const msgId = r.json.id;
 
   r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "too fast" } });
@@ -147,6 +150,7 @@ try {
 
   r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "I am Bob", display_name: "Bob" } });
   ok("send named message", r.status === 201 && r.json.display_name === "Bob" && r.json.is_anon === false);
+  ok("named guest badge is GUEST", r.json.badge === "GUEST", r.json.badge);
 
   r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "x".repeat(4001), display_name: "" } });
   ok("4000 char limit", r.status === 400);
@@ -182,6 +186,33 @@ try {
     msgIds.every((id, i) => i === 0 || id > msgIds[i - 1]),
     msgIds.join(",")
   );
+
+  // ── Uploads: store a file, attach it to a message, delete both ──
+  {
+    const fd = new FormData();
+    fd.append("file", new Blob(["sypher smoke upload"], { type: "text/plain" }), "smoke.txt");
+    fd.append("channelId", String(channelId));
+    const up = await fetch(`${BASE}/api/upload`, {
+      method: "POST",
+      headers: { "X-Guest-Id": guest },
+      body: fd,
+    });
+    const att = await up.json();
+    ok("upload stores a file", up.status === 201 && Boolean(att?.url) && att.kind === "file", att?.url || up.status);
+    const served = await fetch(`${BASE}${att.url}`);
+    ok("stored file is served back", served.status === 200 && (await served.text()) === "sypher smoke upload");
+    r = await api(`/channels/${channelId}/messages`, {
+      method: "POST",
+      guest,
+      auth: false,
+      body: { content: "with a file", display_name: "", attachment: att },
+    });
+    ok("message carries the attachment", r.status === 201 && r.json.attachment?.url === att.url);
+    r = await api(`/messages/${r.json.id}`, { method: "DELETE", guest, auth: false });
+    ok("delete attached message", r.status === 200);
+    const gone = await fetch(`${BASE}${att.url}`);
+    ok("stored file deleted with the message", gone.status === 404);
+  }
 
   r = await api("/payments", {
     method: "POST",
@@ -239,6 +270,7 @@ try {
 
   r = await registerUser("bob", "password456");
   ok("bob registers", r.status === 201);
+  const bobId = r.json.id;
   r = await api(`/servers/${userServerId}`, {
     method: "PATCH",
     body: { visibility: "public" },
@@ -256,6 +288,68 @@ try {
   ok("owner sets server public", r.status === 200 && r.json.visibility === "public");
   r = await api("/servers/public", { auth: false });
   ok("public directory lists it", r.status === 200 && r.json.some((s) => s.id === userServerId));
+
+  // ── Custom invite links (slug) + owner badge + custom badge ──
+  r = await api(`/servers/${userServerId}`, { method: "PATCH", body: { slug: "Alice-Hideout" } });
+  ok("owner sets custom slug (lowercased)", r.status === 200 && r.json.slug === "alice-hideout", r.json.slug);
+  r = await api("/servers/slug/alice-hideout", { auth: false });
+  ok("custom link resolves", r.status === 200 && r.json.id === userServerId && r.json.channels.length >= 1);
+  // Duplicate slug must be rejected on a DIFFERENT server (same-server PATCHes
+  // are allowed — that's how you keep an unchanged slug).
+  r = await api("/auth/register", { method: "POST", body: { username: "carol", password: "password789" } });
+  ok("carol registers", r.status === 201);
+  r = await api("/servers", { method: "POST", body: { name: "Carol's Club", slug: "alice-hideout" } });
+  ok("duplicate slug rejected", r.status === 409);
+  // alice logs back in (carol's registration swapped the cookie)
+  r = await api("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
+  ok("alice returns for badge tests", r.status === 200);
+  r = await api(`/servers/${userServerId}`, { method: "PATCH", body: { slug: "bad slug!" } });
+  ok("invalid slug rejected", r.status === 400);
+  r = await api(`/channels/${userChannelId}/messages`, {
+    method: "POST",
+    body: { content: "from the owner", display_name: "alice" },
+  });
+  ok("owner badge is OWNER", r.status === 201 && r.json.badge === "OWNER", r.json.badge);
+  r = await api("/me/badge", { method: "PATCH", body: { badge: "BOSS" } });
+  ok("set custom badge", r.status === 200 && r.json.badge === "BOSS");
+  await sleep(2100); // wait out alice's 2s server cooldown before the next send
+  r = await api(`/channels/${userChannelId}/messages`, {
+    method: "POST",
+    body: { content: "badge override", display_name: "alice" },
+  });
+  ok("custom badge replaces OWNER", r.status === 201 && r.json.badge === "BOSS", r.json.badge);
+  r = await api("/auth/me");
+  ok("me reports custom badge", r.status === 200 && r.json.custom_badge === "BOSS");
+
+  // Admins are users too — they must be able to DM and set badges (a
+  // regression guard: requireUser used to reject role="admin" accounts).
+  r = await api("/auth/login", { method: "POST", body: { username: "admin", password: "secret123" } });
+  ok("admin logs in (for DM test)", r.status === 200);
+  r = await api("/dm/conversations", { method: "POST", body: { userId: bobId } });
+  ok("admin can start a DM", r.status === 201, JSON.stringify(r.json).slice(0, 80));
+  const adminConvId = r.json.id;
+  r = await api(`/dm/conversations/${adminConvId}/messages`, { method: "POST", body: { content: "mod note" } });
+  ok("admin can send a DM", r.status === 201 && r.json.content === "mod note");
+  r = await api("/me/badge", { method: "PATCH", body: { badge: "SHERIFF" } });
+  ok("admin can set a custom badge", r.status === 200 && r.json.badge === "SHERIFF");
+
+  // ── Direct messages between logged-in users ──
+  r = await api("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
+  ok("alice re-login for DM", r.status === 200);
+  r = await api("/dm/conversations", { method: "POST", body: { userId: bobId } });
+  ok("start DM with bob", r.status === 201 && r.json.other.username === "bob", r.json.other?.username);
+  const convId = r.json.id;
+  r = await api(`/dm/conversations/${convId}/messages`, { method: "POST", body: { content: "psst, secret plans" } });
+  ok("send DM", r.status === 201 && r.json.content === "psst, secret plans" && r.json.mine === true);
+  ok("DM sender badge", r.json.badge === "BOSS" || r.json.badge === "USER", r.json.badge);
+  r = await api(`/dm/conversations/${convId}/messages`);
+  ok("DM messages listed (decrypted round-trip)", r.status === 200 && r.json.messages.length === 1 && r.json.messages[0].content === "psst, secret plans");
+  r = await api("/dm/conversations");
+  ok("DM appears in my list with last message", r.status === 200 && r.json.some((c) => c.id === convId) && r.json[0].last_message?.content === "psst, secret plans");
+  r = await api(`/dm/conversations/${convId}/messages`, { guest: "dm-stranger-0001", auth: false });
+  ok("guests cannot read DMs", r.status === 401);
+  r = await api("/dm/conversations", { method: "POST", body: { userId: 999999 } });
+  ok("DM to unknown user rejected", r.status === 404);
 
   r = await api(`/channels/${userChannelId}/messages`, {
     method: "POST",
@@ -322,6 +416,7 @@ try {
         ...process.env,
         BACKEND_PORT: "3998",
         NODE_ENV: "test", // keep the demo store from touching data/db.json
+        DB_MODE: "memory",
         CORS_ORIGIN: "https://front.example.com,https://other.example.com",
         ADMIN_USERNAME: "admin",
         ADMIN_PASSWORD: "secret123",

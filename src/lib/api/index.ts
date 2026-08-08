@@ -8,3 +8,4 @@ export * from "./auth";
 export * from "./tracking";
 export * from "./admin";
 export * from "./upload";
+export * from "./dms";

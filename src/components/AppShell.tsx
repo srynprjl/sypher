@@ -77,7 +77,9 @@ export default function AppShell() {
       <AppProvider>
         <ErrorBoundary>
           <div className="flex h-full flex-col" style={{ paddingBottom: kbInset }}>
-            <main className="relative min-h-0 flex-1 pb-12">
+            {/* pb-12 only while the promo bar is actually shown — while typing
+                (keyboard up) the bar hides, so the freed 48px goes to messages. */}
+            <main className={`relative min-h-0 flex-1 ${!fieldFocused && kbInset === 0 ? "pb-12" : ""}`}>
               <Outlet />
             </main>
             {pathname !== "/pay" && !fieldFocused && kbInset === 0 && <PaymentAd />}

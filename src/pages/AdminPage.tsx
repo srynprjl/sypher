@@ -37,7 +37,6 @@ import { useApp } from "../lib/store";
 import { clampCooldown, formatFull } from "../lib/format";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 
 type Tab = "servers" | "channels" | "messages" | "payments" | "visits";
 
@@ -198,39 +197,61 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col px-4 py-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display flex items-center gap-2 text-xl font-bold tracking-tight">
-          <ShieldCheck className="h-6 w-6 text-accent" /> Admin console
+    <div className="flex h-full min-h-0 flex-col">
+      {/* dashboard top bar — live stat chips + account */}
+      <header className="panel-glass mx-2 mt-2 flex h-12 shrink-0 items-center gap-3 rounded-2xl px-3 sm:px-4">
+        <h1 className="font-display flex shrink-0 items-center gap-2 text-base font-bold tracking-tight">
+          <ShieldCheck className="h-5 w-5 text-accent" /> Admin console
         </h1>
         {stats && (
-          <span className="pill">
-            <Activity className="h-3 w-3 text-accent" />
-            {stats.servers} servers · {stats.channels} channels · {stats.messages} messages · {stats.payments} payments · {stats.users} users
-          </span>
+          <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto lg:flex">
+            <StatChip icon={LayoutDashboard} label="servers" value={stats.servers} />
+            <StatChip icon={Hash} label="channels" value={stats.channels} />
+            <StatChip icon={MessageSquare} label="messages" value={stats.messages} />
+            <StatChip icon={CreditCard} label="payments" value={stats.payments} />
+            <StatChip icon={Users} label="users" value={stats.users} />
+          </div>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <span className="hidden text-xs text-dim sm:block">Signed in as @{user.username}</span>
           <Link to="/" className="btn-ghost text-xs">← Back to chat</Link>
           <Button variant="ghost" size="sm" onClick={() => void handleLogout()}>
             <LogOut className="h-3.5 w-3.5" /> Logout
           </Button>
         </div>
-      </div>
+      </header>
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="mt-4">
-        <TabsList className="h-auto w-fit flex-wrap justify-start gap-1 rounded-2xl p-1">
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <TabsTrigger key={id} value={id}>
-              <Icon /> {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+      {/* full-page layout: left rail + scrolling content */}
+      <div className="flex min-h-0 flex-1 gap-2 p-2">
+        <aside className="panel-glass flex w-44 shrink-0 flex-col overflow-hidden sm:w-52">
+          <nav className="flex flex-col gap-1 p-2">
+            {TABS.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+                  tab === id ? "bg-accent/15 font-semibold text-accent" : "text-dim hover:bg-panel2 hover:text-ink"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" /> {label}
+              </button>
+            ))}
+          </nav>
+          <div className="mt-auto border-t border-edge/60 p-3">
+            <p className="flex items-center gap-1.5 text-[11px] text-faint">
+              <Activity className="h-3.5 w-3.5 text-accent" />
+              {stats ? `${stats.servers} servers · ${stats.messages} messages` : "loading stats…"}
+            </p>
+            <p className="mt-1 text-[11px] text-faint">Everything here is role-gated to admins.</p>
+          </div>
+        </aside>
 
-        {msg && <p className="mt-3 rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{msg}</p>}
+        <div className="min-w-0 flex-1 overflow-y-auto pr-1">
+          {msg && <p className="mb-2 rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{msg}</p>}
 
         {/* ── Servers tab ── */}
-        <TabsContent value="servers" className="mt-4 space-y-4">
+        {tab === "servers" && (
+        <div className="space-y-4">
           <div className="card p-5">
             <h2 className="font-display mb-3 flex items-center gap-2 text-sm font-bold">
               <Plus className="h-4 w-4 text-accent" /> New server
@@ -283,7 +304,7 @@ export default function AdminPage() {
           <div className="space-y-3">
             {servers.map((s) => (
               <div key={s.id} className="card flex flex-wrap items-center gap-3 p-4">
-                <span className="grid h-10 w-10 place-items-center rounded-xl font-bold text-base" style={{ background: `linear-gradient(135deg, ${s.icon_color}, #fb7185)` }}>
+                <span className="grid h-10 w-10 place-items-center rounded-xl font-bold text-base" style={{ background: s.icon_color }}>
                   {s.name.slice(0, 2).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -353,10 +374,12 @@ export default function AdminPage() {
             ))}
             {servers.length === 0 && <p className="text-sm text-faint">No servers yet. Create the first one above.</p>}
           </div>
-        </TabsContent>
+        </div>
+        )}
 
         {/* ── Channels tab ── */}
-        <TabsContent value="channels" className="mt-4 space-y-4">
+        {tab === "channels" && (
+        <div className="space-y-4">
           <div className="card p-5">
             <h2 className="font-display mb-3 flex items-center gap-2 text-sm font-bold">
               <Plus className="h-4 w-4 text-accent" /> New channel
@@ -418,10 +441,12 @@ export default function AdminPage() {
             ))}
             {channels.length === 0 && <p className="text-sm text-faint">No channels in this server yet.</p>}
           </div>
-        </TabsContent>
+        </div>
+        )}
 
         {/* ── Messages tab ── */}
-        <TabsContent value="messages" className="mt-4 space-y-3">
+        {tab === "messages" && (
+        <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <span className="label">Moderate</span>
             <select className="input w-auto" value={msgChannelId ?? ""} onChange={(e) => setMsgChannelId(Number(e.target.value))}>
@@ -469,10 +494,12 @@ export default function AdminPage() {
             ))}
             {messages.length === 0 && <p className="text-sm text-faint">Pick a channel to moderate its messages.</p>}
           </div>
-        </TabsContent>
+        </div>
+        )}
 
         {/* ── Payments tab ── */}
-        <TabsContent value="payments" className="mt-4 space-y-2">
+        {tab === "payments" && (
+        <div className="space-y-2">
           {payments.map((p) => (
             <div key={p.id} className="card flex flex-wrap items-center gap-3 p-3.5">
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-gold text-white">
@@ -490,10 +517,12 @@ export default function AdminPage() {
             </div>
           ))}
           {payments.length === 0 && <p className="text-sm text-faint">No payments yet.</p>}
-        </TabsContent>
+        </div>
+        )}
 
         {/* ── Visits tab ── */}
-        <TabsContent value="visits" className="mt-4 space-y-2">
+        {tab === "visits" && (
+        <div className="space-y-2">
           {visits.map((v) => (
             <div key={v.id} className="card flex flex-wrap items-center gap-3 p-3.5">
               <Globe className="h-4 w-4 shrink-0 text-faint" />
@@ -511,8 +540,19 @@ export default function AdminPage() {
             </div>
           ))}
           {visits.length === 0 && <p className="text-sm text-faint">No visits logged yet.</p>}
-        </TabsContent>
-      </Tabs>
+        </div>
+        )}
+        </div>
+      </div>
     </div>
+  );
+}
+
+// Small stat chip for the dashboard top bar.
+function StatChip({ icon: Icon, label, value }: { icon: typeof LayoutDashboard; label: string; value: number }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-edge/60 bg-void/40 px-2.5 py-1 text-xs text-dim">
+      <Icon className="h-3.5 w-3.5 text-accent" /> {value} {label}
+    </span>
   );
 }

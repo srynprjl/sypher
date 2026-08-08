@@ -5,7 +5,7 @@
 import { Link } from "@tanstack/react-router";
 import { Check, Eye, Hash, Link2, Lock, LogIn, LogOut, Plus, Radio, Settings, ShieldCheck, Timer, Users } from "lucide-react";
 import type { ChannelInfo, ServerInfo } from "../lib/types";
-import { hashGradient, initials } from "../lib/format";
+import { hashSolid, initials } from "../lib/format";
 import { useApp } from "../lib/store";
 import { Badge } from "./ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -61,7 +61,7 @@ export default function ChannelSidebar({
   onSelectServer,
 }: Props) {
   const { name, user, isLoggedIn } = useApp();
-  const [g1, g2] = hashGradient(user?.username || name || "Anon");
+  const avatarColor = hashSolid(user?.username || name || "Anon");
   const displayName = user?.username || name || "Anon";
   const visibility = servers.find((s) => s.id === activeServerId)?.visibility || "link";
   const vis = VIS_META[visibility] || VIS_META.link;
@@ -83,7 +83,7 @@ export default function ChannelSidebar({
                       ? "shadow-glow ring-2 ring-accent ring-offset-2 ring-offset-panel"
                       : "opacity-75 hover:scale-105 hover:opacity-100"
                   }`}
-                  style={{ background: `linear-gradient(135deg, ${s.icon_color}, #fb7185)` }}
+                  style={{ background: s.icon_color }}
                 >
                   {initials(s.name).slice(0, 2)}
                 </button>
@@ -213,7 +213,7 @@ export default function ChannelSidebar({
       <div className="flex shrink-0 items-center gap-2.5 border-t border-edge/60 bg-void/30 px-3 py-2.5">
         <span
           className="grid h-9 w-9 shrink-0 select-none place-items-center rounded-xl text-[11px] font-bold text-white"
-          style={{ background: `linear-gradient(135deg, ${g1}, ${g2})` }}
+          style={{ background: avatarColor }}
         >
           {initials(displayName)}
         </span>

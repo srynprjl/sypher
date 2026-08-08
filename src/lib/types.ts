@@ -17,6 +17,8 @@ export interface ServerInfo {
   cooldown_seconds: number;
   visibility: ServerVisibility;
   owner_id: number | null; // null = admin-created
+  // Custom invite-link slug (/c/<slug>); null = uuid link only.
+  slug: string | null;
   created_at: string;
   channel_count: number;
 }
@@ -65,6 +67,8 @@ export interface Message {
   created_at: string;
   edited_at: string | null;
   mine: boolean;
+  // Identity badge: ANON | GUEST | USER | OWNER | ADMIN | <custom>
+  badge?: string;
 }
 
 export interface MessagePage {
@@ -105,6 +109,30 @@ export interface UserMe {
   id: number;
   username: string;
   role: "user" | "admin";
+  custom_badge: string | null;
+}
+
+// ── Direct messages (logged-in users only) ──────────────────────────
+export interface DmMessage {
+  id: number;
+  conversation_id: number;
+  sender_id: string; // "u:<userId>"
+  display_name: string;
+  content: string;
+  badge: string;
+  created_at: string;
+  mine: boolean;
+}
+
+export interface DmConversation {
+  id: number;
+  other: {
+    id: number;
+    username: string;
+    role: "user" | "admin";
+    custom_badge: string | null;
+  };
+  last_message: DmMessage | null;
 }
 
 export interface Stats {

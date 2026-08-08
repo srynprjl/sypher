@@ -2,7 +2,7 @@
 // presence and the account menu (shadcn DropdownMenu). Replaces the old
 // vertical icon rail: navigation now lives up top, not in a Discord-style rail.
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Compass, LogIn, LogOut, Menu, Plus, Settings, ShieldCheck, UserRound } from "lucide-react";
+import { BookOpen, ChevronRight, Compass, LogIn, LogOut, Menu, MessageSquare, Plus, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { useApp } from "../lib/store";
 import { initials } from "../lib/format";
 import { Avatar, AvatarFallback } from "./ui/avatar";
@@ -28,6 +28,8 @@ interface Props {
   onCreateServer?: () => void;
   onOpenAuth?: (mode: "login" | "register") => void;
   onLogout?: () => void;
+  onOpenDms?: () => void;
+  dmUnread?: number;
 }
 
 export default function TopBar({
@@ -41,13 +43,15 @@ export default function TopBar({
   onCreateServer,
   onOpenAuth,
   onLogout,
+  onOpenDms,
+  dmUnread = 0,
 }: Props) {
   const { user, isLoggedIn, isAdmin, name } = useApp();
   const displayName = user?.username || name || "Anon";
   const statusDot = !backendActive ? "bg-danger" : connected ? "bg-online" : "bg-gold";
 
   return (
-    <header className="panel-glass flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
+    <header className="panel-glass flex h-12 shrink-0 items-center gap-2 px-3 sm:px-4">
       {/* mobile: open the channel drawer */}
       <Button
         variant="ghost"
@@ -61,8 +65,8 @@ export default function TopBar({
 
       {/* brand */}
       <Link to="/" className="flex shrink-0 items-center gap-2.5" title="Sypher home">
-        <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-base font-black text-white">S</span>
-        <span className="font-display hidden text-lg font-bold tracking-tight text-ink sm:block">
+        <span className="grid h-8 w-8 place-items-center rounded-xl bg-accent text-sm font-black text-white">S</span>
+        <span className="font-display hidden text-base font-bold tracking-tight text-ink sm:block">
           Sypher<span className="font-brand italic text-accent">+</span>
         </span>
       </Link>
@@ -92,6 +96,16 @@ export default function TopBar({
           <Compass className="h-5 w-5" />
         </Button>
 
+        {/* direct messages (logged-in users) */}
+        <Button variant="ghost" size="icon" onClick={onOpenDms} title="Direct messages" aria-label="Direct messages" className="relative">
+          <MessageSquare className="h-5 w-5" />
+          {dmUnread > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[9px] font-bold text-white">
+              {dmUnread > 9 ? "9+" : dmUnread}
+            </span>
+          )}
+        </Button>
+
         {/* direct login — one tap, no menu (guests) */}
         {!isLoggedIn && (
           <Button onClick={() => onOpenAuth?.("login")} size="sm">
@@ -103,11 +117,11 @@ export default function TopBar({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-edge/70 bg-panel2/70 transition hover:border-accent/50"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-edge/70 bg-panel2/70 transition hover:border-accent/50"
               aria-label="Account menu"
             >
-              <Avatar className="h-8 w-8">
-                <AvatarFallback className="text-[11px]">{initials(displayName)}</AvatarFallback>
+              <Avatar className="h-7 w-7">
+                <AvatarFallback className="text-[10px]">{initials(displayName)}</AvatarFallback>
               </Avatar>
             </button>
           </DropdownMenuTrigger>
@@ -154,6 +168,11 @@ export default function TopBar({
             <DropdownMenuItem asChild>
               <Link to="/settings">
                 <Settings className="text-faint" /> Settings (theme & fonts)
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/docs">
+                <BookOpen className="text-faint" /> Developer docs
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onCreateServer}>

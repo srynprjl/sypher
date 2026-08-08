@@ -1,4 +1,4 @@
-// Nefonym server entry — Express API + WebSocket hub.
+// Sypher server entry — Express API + WebSocket hub.
 // Port resolution:
 //   BACKEND_PORT set       -> that port
 //   NODE_ENV=production    -> PORT (cPanel / host injects it) or 3001
@@ -132,15 +132,15 @@ function resolvePort() {
 function listen(port, attemptsLeft = 5) {
   server.once("error", (err) => {
     if (err && err.code === "EADDRINUSE" && attemptsLeft > 0) {
-      console.warn(`[nefonym] port ${port} is already in use — trying ${port + 1} instead.`);
+      console.warn(`[sypher] port ${port} is already in use — trying ${port + 1} instead.`);
       listen(port + 1, attemptsLeft - 1);
     } else {
-      console.error("[nefonym] failed to bind a port:", err?.message || err);
+      console.error("[sypher] failed to bind a port:", err?.message || err);
       process.exit(1);
     }
   });
   server.listen(port, "0.0.0.0", () => {
-    console.log(`[nefonym] API + WebSocket listening on 0.0.0.0:${port} (db: ${getMode()}) [port rule: ${portWhy}]`);
+    console.log(`[sypher] API + WebSocket listening on 0.0.0.0:${port} (db: ${getMode()}) [port rule: ${portWhy}]`);
   });
 }
 
@@ -148,7 +148,7 @@ const { port: startPort, why: portWhy } = resolvePort();
 listen(startPort);
 
 const shutdown = () => {
-  console.log("[nefonym] shutting down…");
+  console.log("[sypher] shutting down…");
   hub.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();

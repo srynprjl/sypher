@@ -21,10 +21,11 @@ import {
   RefreshCw,
   Users,
 } from "lucide-react";
-import type { Attachment, Message, ServerDetail, ServerInfo } from "../lib/types";
+import type { Attachment, DmConversation, DmMessage, Message, ServerDetail, ServerInfo } from "../lib/types";
 import type { ServerFields } from "../lib/api";
-import { getMessages, getServer, recordVisit } from "../lib/api";
+import { getMessages, getServer, getServerBySlug, recordVisit } from "../lib/api";
 import {
+  appendDmToCache,
   appendMessageToCache,
   patchMessageInCache,
   prependMessagesToCache,
@@ -56,6 +57,8 @@ import TypingDots from "../components/TypingDots";
 import Onboarding from "../components/Onboarding";
 import JoinInfoScreen from "../components/JoinInfoScreen";
 import VoicePanel from "../components/VoicePanel";
+import DmThread from "../components/DmThread";
+import DmPanel from "../components/DmPanel";
 import AuthModal from "../components/modals/AuthModal";
 import CreateServerModal from "../components/modals/CreateServerModal";
 import ManageServerModal from "../components/modals/ManageServerModal";
@@ -67,8 +70,9 @@ export default function ChatPage() {
   const { name, setName, backendActive, isAdmin, user, isLoggedIn, guestId } = useApp();
   const wsStatus = useSocketStatus();
   const queryClient = useQueryClient();
-  const params = useParams({ strict: false }) as { id?: string };
+  const params = useParams({ strict: false }) as { id?: string; slug?: string };
   const inviteServerId = params.id ?? null;
+  const inviteSlug = params.slug ?? null; // /c/<slug> custom invite links
 
   // ── TanStack Query data ────────────────────────────────────────────
   const serversQuery = useServersQuery(isLoggedIn);
@@ -96,6 +100,10 @@ export default function ChatPage() {
   const [presence, setPresence] = useState<{ names: string[]; count: number }>({ names: [], count: 0 });
   const [sidebarOpen, setSidebarOpen] = useState(false); // mobile channel drawer
   const [voiceOpen, setVoiceOpen] = useState(false);
+  // ── direct messages ──
+  const [dmPanelOpen, setDmPanelOpen] = useState(false);
+  const [activeDm, setActiveDm] = useState<DmConversation | null>(null);
+  const [dmUnread, setDmUnread] = useState(0);
 
   const [browseOpen, setBrowseOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -104,6 +112,20 @@ export default function ChatPage() {
   const [manageOpen, setManageOpen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState<string | null>(null);
   const [joinInfo, setJoinInfo] = useState<ServerDetail | null>(null);
+
+  // Boot behavior: when the server list loads and nothing is selected (and
+  // we're not mid-invite-flow), drop the visitor straight into the first
+  // server + its first channel instead of a dead "No channel" screen.
+  // The guard keeps a still-valid manual selection (e.g. right after the
+  // active server was deleted, before the refetch lands).
+  useEffect(() => {
+    if (!booted || inviteServerId || inviteSlug || joinInfo) return;
+    if (!servers.length) return;
+    setActiveServerId((cur) => {
+      if (cur && servers.some((s) => s.id === cur)) return cur;
+      return servers[0].id;
+    });
+  }, [booted, servers, inviteServerId, inviteSlug, joinInfo]);
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [onboardDone, setOnboardDone] = useState(false);
 
@@ -132,7 +154,9 @@ export default function ChatPage() {
   const canManage = isAdmin || Boolean(activeServer && user && activeServer.owner_id === user.id);
 
   const copyInvite = useCallback(async (id: string) => {
-    const url = `${window.location.origin}/s/${id}`;
+    // Prefer the custom /c/<slug> link when the server has one.
+    const server = servers.find((s) => s.id === id);
+    const url = `${window.location.origin}${server?.slug ? `/c/${server.slug}` : `/s/${id}`}`;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
@@ -140,7 +164,7 @@ export default function ChatPage() {
     }
     setCopiedInvite(id);
     window.setTimeout(() => setCopiedInvite((cur) => (cur === id ? null : cur)), 1600);
-  }, []);
+  }, [servers]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -195,14 +219,15 @@ export default function ChatPage() {
     void queryClient.invalidateQueries({ queryKey: ["servers"] });
   }, [isLoggedIn, queryClient]);
 
-  // Opening an invite link (/s/:id): show the info screen unless you're
-  // already in, then join on accept. Broadcast ('all') servers open directly.
+  // Opening an invite link (/s/:id or /c/:slug): show the info screen unless
+  // you're already in, then join on accept. Broadcast ('all') servers open
+  // directly.
   useEffect(() => {
-    if (!inviteServerId) return;
+    if (!inviteServerId && !inviteSlug) return;
     let cancelled = false;
     void (async () => {
       try {
-        const det = await getServer(inviteServerId);
+        const det = inviteServerId ? await getServer(inviteServerId) : await getServerBySlug(inviteSlug as string);
         if (cancelled) return;
         const known = servers.some((s) => s.id === det.id);
         if (!known && det.visibility !== "all") {
@@ -222,7 +247,7 @@ export default function ChatPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inviteServerId]);
+  }, [inviteServerId, inviteSlug]);
 
   // Auto-select the default channel when a server detail arrives and the
   // current channel is missing/stale.
@@ -297,9 +322,16 @@ export default function ChatPage() {
       chatSocket.on("servers:changed", () => {
         void queryClient.invalidateQueries({ queryKey: ["servers"] });
       }),
+      chatSocket.on("dm:new", (d: { message: DmMessage }) => {
+        appendDmToCache(d.message.conversation_id, d.message);
+        // Only bump the badge when this DM isn't the one on screen.
+        if (!activeDm || activeDm.id !== d.message.conversation_id) {
+          setDmUnread((n) => n + 1);
+        }
+      }),
     ];
     return () => offs.forEach((off) => off());
-  }, [wsStatus, activeChannelId, queryClient]);
+  }, [wsStatus, activeChannelId, activeDm, queryClient]);
 
   // auto scroll
   useEffect(() => {
@@ -381,6 +413,18 @@ export default function ChatPage() {
   const openAuth = useCallback((mode: "login" | "register") => {
     setAuthMode(mode);
     setAuthOpen(true);
+  }, []);
+
+  // ── direct messages ───────────────────────────────────────────────
+  const openDmPanel = useCallback(() => {
+    setDmPanelOpen((v) => !v);
+    void queryClient.invalidateQueries({ queryKey: ["dm-conversations"] });
+  }, [queryClient]);
+
+  const openDm = useCallback((conv: DmConversation) => {
+    setActiveDm(conv);
+    setDmPanelOpen(false);
+    setDmUnread(0);
   }, []);
 
   const loginMutation = useLoginMutation();
@@ -487,7 +531,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-3 bg-base p-2 sm:p-3">
+    <div className="relative flex h-full min-h-0 flex-col gap-2 bg-base p-1.5 sm:p-2.5">
       {/* floating top bar — brand, breadcrumb, presence, account menu */}
       <TopBar
         serverName={activeServer?.name}
@@ -500,6 +544,11 @@ export default function ChatPage() {
         onCreateServer={openCreate}
         onOpenAuth={openAuth}
         onLogout={() => void handleLogout()}
+        onOpenDms={() => {
+          if (!isLoggedIn) return openAuth("login");
+          openDmPanel();
+        }}
+        dmUnread={dmUnread}
       />
 
       <div className="relative flex min-h-0 flex-1 gap-3">
@@ -577,11 +626,15 @@ export default function ChatPage() {
           </div>
         )}
 
-        {/* floating chat panel */}
+        {/* floating chat panel — swaps to the DM thread when one is open */}
         <main className="panel-glass relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {activeDm ? (
+            <DmThread conversation={activeDm} onBack={() => setActiveDm(null)} />
+          ) : (
+            <>
           {/* channel header */}
           {servers.length > 0 && (
-            <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge/60 bg-void/30 px-4">
+            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-edge/60 bg-void/30 px-3">
               <button
                 onClick={toggleNav}
                 title={navOpen ? "Hide sidebar" : "Show sidebar"}
@@ -590,7 +643,7 @@ export default function ChatPage() {
                 {navOpen ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
               </button>
               <Hash className="h-5 w-5 text-faint" />
-              <span className="font-display text-[15px] font-semibold text-ink">{currentChannel?.name || "No channel"}</span>
+              <span className="font-display text-sm font-semibold text-ink">{currentChannel?.name || "No channel"}</span>
               {currentChannel?.topic && (
                 <>
                   <span className="text-faint">|</span>
@@ -634,7 +687,7 @@ export default function ChatPage() {
           )}
 
           {/* messages */}
-          <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto py-2">
+          <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto py-1">
             {bootError && !servers.length ? (
               <div className="grid h-full place-items-center p-8">
                 <div className="card max-w-sm p-8 text-center">
@@ -651,7 +704,7 @@ export default function ChatPage() {
             ) : null}
 
             {hasMore && (
-              <div className="flex justify-center py-2">
+              <div className="flex justify-center py-1">
                 <button
                   onClick={() => void loadOlder()}
                   disabled={loadingOlder}
@@ -691,7 +744,7 @@ export default function ChatPage() {
             })}
 
             {!messages.length && currentChannel && (
-              <div className="px-6 py-10 text-sm text-faint">
+              <div className="px-4 py-6 text-sm text-faint">
                 <p className="font-display text-lg font-semibold text-ink"># {currentChannel.name}</p>
                 <p className="mt-1">Nothing here yet — say the first word. 🔇</p>
               </div>
@@ -734,8 +787,13 @@ export default function ChatPage() {
               onClose={() => setVoiceOpen(false)}
             />
           )}
+            </>
+          )}
         </main>
       </div>
+
+      {/* DM conversations panel (floating, like the voice panel) */}
+      {dmPanelOpen && isLoggedIn && <DmPanel onClose={() => setDmPanelOpen(false)} onOpen={openDm} />}
 
       {/* ── overlays (all extracted components) ── */}
       {joinInfo && (

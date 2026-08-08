@@ -3,6 +3,7 @@
 // Routes:
 //   /            chat home (sidebar + last server)
 //   /s/:id       invite link — opens that server (join info screen if new)
+//   /c/:slug     custom invite link — same flow via the server's slug
 //   /pay         membership checkout
 //   /admin       admin console (role-gated server-side)
 //   /docs        developer documentation site
@@ -26,6 +27,8 @@ const rootRoute = createRootRoute({ component: AppShell });
 
 const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: ChatPage });
 const inviteRoute = createRoute({ getParentRoute: () => rootRoute, path: "/s/$id", component: ChatPage });
+// Custom invite links — /c/<slug> (e.g. /c/alice-hideout).
+const customInviteRoute = createRoute({ getParentRoute: () => rootRoute, path: "/c/$slug", component: ChatPage });
 const payRoute = createRoute({ getParentRoute: () => rootRoute, path: "/pay", component: PayPage });
 const adminRoute = createRoute({ getParentRoute: () => rootRoute, path: "/admin", component: AdminPage });
 const docsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/docs", component: DocsPage });
@@ -35,6 +38,7 @@ const catchAllRoute = createRoute({ getParentRoute: () => rootRoute, path: "*", 
 const routeTree = rootRoute.addChildren([
   indexRoute,
   inviteRoute,
+  customInviteRoute,
   payRoute,
   adminRoute,
   docsRoute,

@@ -1,8 +1,11 @@
 // Messages.
 import { isMysql, memory, persistMemory, run, select, sequence } from "./index.mjs";
+import { decryptText, encryptText } from "../crypto.mjs";
 
 // attachment is a JSON blob in MySQL and a plain object in memory mode.
-function parseAttachment(a) {
+// Exported so route code (e.g. deleting a message and its file) can normalize
+// either representation without duplicating the parse.
+export function parseAttachment(a) {
   if (!a) return null;
   try {
     const v = typeof a === "string" ? JSON.parse(a) : a;
@@ -19,7 +22,9 @@ function publicMessage(m, identityId) {
     sender_id: m.sender_id,
     display_name: m.display_name,
     is_anon: Boolean(m.is_anon),
-    content: m.content,
+    // At-rest encryption: content_enc holds the ciphertext for new rows;
+    // legacy rows keep plaintext in content.
+    content: decryptText(m.content_enc) ?? m.content,
     attachment: parseAttachment(m.attachment),
     reply_to: m.reply_to,
     created_at: m.created_at,
@@ -39,7 +44,7 @@ export async function hydrateReplies(msgs, identityId) {
             id: parent.id,
             display_name: parent.display_name,
             is_anon: Boolean(parent.is_anon),
-            content: parent.content,
+            content: decryptText(parent.content_enc) ?? parent.content,
             created_at: parent.created_at,
           }
         : null; // parent deleted
@@ -79,10 +84,12 @@ export async function getMessage(id) {
 }
 
 export async function createMessage({ channel_id, sender_id, display_name, is_anon, content, attachment, reply_to, ip_hash }) {
+  // Encrypt the body before it touches storage — see server/crypto.mjs.
+  const content_enc = encryptText(content);
   if (isMysql()) {
     const res = await run(
-      "INSERT INTO messages (channel_id, sender_id, display_name, is_anon, content, attachment, reply_to, ip_hash) VALUES (?,?,?,?,?,?,?,?)",
-      [channel_id, sender_id, display_name, is_anon ? 1 : 0, content, attachment ? JSON.stringify(attachment) : null, reply_to || null, ip_hash]
+      "INSERT INTO messages (channel_id, sender_id, display_name, is_anon, content, content_enc, attachment, reply_to, ip_hash) VALUES (?,?,?,?,?,?,?,?,?)",
+      [channel_id, sender_id, display_name, is_anon ? 1 : 0, "", content_enc, attachment ? JSON.stringify(attachment) : null, reply_to || null, ip_hash]
     );
     return getMessage(res.insertId);
   }
@@ -92,7 +99,8 @@ export async function createMessage({ channel_id, sender_id, display_name, is_an
     sender_id,
     display_name,
     is_anon,
-    content,
+    content: "", // plaintext only lives in content_enc
+    content_enc,
     attachment: attachment || null,
     reply_to: reply_to || null,
     ip_hash: ip_hash || null,
@@ -105,13 +113,15 @@ export async function createMessage({ channel_id, sender_id, display_name, is_an
 }
 
 export async function updateMessage(id, { content }) {
+  const content_enc = encryptText(content);
   if (isMysql()) {
-    await run("UPDATE messages SET content = ?, edited_at = CURRENT_TIMESTAMP(3) WHERE id = ?", [content, id]);
+    await run("UPDATE messages SET content = '', content_enc = ?, edited_at = CURRENT_TIMESTAMP(3) WHERE id = ?", [content_enc, id]);
     return getMessage(id);
   }
   const m = memory.messages.find((x) => x.id === id);
   if (!m) return null;
-  m.content = content;
+  m.content = "";
+  m.content_enc = content_enc;
   m.edited_at = new Date().toISOString();
   persistMemory();
   return m;

@@ -16,8 +16,8 @@ import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 
 const SECRET = process.env.JWT_SECRET || "dev-insecure-secret-change-me";
-export const USER_COOKIE = "nefonym_user"; // httpOnly session cookie
-export const GUEST_COOKIE = "nefonym_guest"; // anonymous visitor id
+export const USER_COOKIE = "sypher_user"; // httpOnly session cookie
+export const GUEST_COOKIE = "sypher_guest"; // anonymous visitor id
 export const CSRF_COOKIE = "sypher_csrf"; // readable CSRF token cookie
 
 // bcrypt cost 12 — slower to hash, proportionally harder to brute-force.

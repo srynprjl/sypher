@@ -9,7 +9,7 @@
 //     VITE_API_URL=https://api.yourdomain.com
 export const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 
-const GUEST_KEY = "nefonym_guest_id";
+const GUEST_KEY = "sypher_guest_id";
 
 // Last-resort unique id used when storage is blocked (e.g. sandboxed iframes).
 // Must stay unique per browser or every visitor would share one sender identity.

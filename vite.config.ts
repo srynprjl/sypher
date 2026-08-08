@@ -6,9 +6,12 @@ import react from "@vitejs/plugin-react";
 //   PORT set (dev)        -> PORT (Vite) and PORT + 1 (backend)
 //   neither set (local)   -> vite on 3000, backend on 3001
 const port = Number(process.env.PORT) || 3000;
-const backendPort = Number(process.env.BACKEND_PORT) || (process.env.PORT ? port + 1 : 3001);
+const backendPort =
+  Number(process.env.BACKEND_PORT) || (process.env.PORT ? port + 1 : 3001);
 
-console.log(`[nefonym] vite on :${port} · proxying /api + /ws -> 127.0.0.1:${backendPort}`);
+console.log(
+  `[sypher] vite on :${port} · proxying /api + /ws -> 127.0.0.1:${backendPort}`,
+);
 
 export default defineConfig({
   plugins: [react()],

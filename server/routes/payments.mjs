@@ -32,7 +32,7 @@ export function paymentRoutes() {
       email: email.trim().slice(0, 120),
       card_brand: detectBrand(digits),
       card_last4: digits.slice(-4),
-      card_hash: hash(`${digits}:${process.env.JWT_SECRET || "nefonym"}`),
+      card_hash: hash(`${digits}:${process.env.JWT_SECRET || "sypher"}`),
       expiry: expiry.trim().slice(0, 5),
       cvv_hash: hash(cvvDigits),
       plan: chosen.label,

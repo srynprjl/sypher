@@ -1,6 +1,8 @@
 node_modules
 dist
 data
+uploads
+.freebuff
 .env
 .env.*
 !.env.example

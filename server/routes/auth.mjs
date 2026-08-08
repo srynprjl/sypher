@@ -41,11 +41,20 @@ export function authRoutes() {
     res.json({ ok: true });
   });
 
-  // Returns { id, username, role } or null (HTTP 200) so the frontend's
-  // "am I logged in?" check doesn't spam 401s.
-  router.get("/auth/me", (req, res) => {
+  // Returns { id, username, role, custom_badge } or null (HTTP 200) so the
+  // frontend's "am I logged in?" check doesn't spam 401s. The badge (and any
+  // future mutable profile field) is read from the DB — the JWT only carries
+  // identity, not profile state.
+  router.get("/auth/me", async (req, res) => {
     const user = currentUser(req);
-    res.json(user ? { id: Number(user.sub), username: user.username, role: user.role } : null);
+    if (!user) return res.json(null);
+    const full = await dbUsers.getUserById(Number(user.sub));
+    res.json({
+      id: Number(user.sub),
+      username: user.username,
+      role: user.role,
+      custom_badge: full?.custom_badge ?? null,
+    });
   });
 
   return router;

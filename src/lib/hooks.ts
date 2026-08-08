@@ -7,7 +7,7 @@
 // helpers at the bottom (appendMessageToCache etc.), which is what keeps the
 // message list in sync with the socket without any useState duplication.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Attachment, Message, MessagePage, ServerDetail, ServerInfo } from "./types";
+import type { Attachment, DmConversation, DmMessage, Message, MessagePage, ServerDetail, ServerInfo } from "./types";
 import * as api from "./api";
 import { queryClient } from "./query";
 
@@ -169,6 +169,54 @@ export const useUploadMutation = () =>
   useMutation({
     mutationFn: ({ file, channelId }: { file: File; channelId: number }) => api.uploadFile(file, channelId),
   });
+
+// ── direct messages ─────────────────────────────────────────────────
+
+export const useDmConversationsQuery = () =>
+  useQuery({ queryKey: ["dm-conversations"], queryFn: api.listDmConversations, enabled: true });
+
+export const useDmMessagesQuery = (conversationId: number | null) =>
+  useQuery({
+    queryKey: ["dm-messages", conversationId],
+    queryFn: () => api.getDmMessages(conversationId as number),
+    enabled: conversationId != null,
+  });
+
+export const useStartDmMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: number) => api.startDm(userId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["dm-conversations"] }),
+  });
+};
+
+export const useSendDmMutation = () =>
+  useMutation({
+    mutationFn: ({ conversationId, content }: { conversationId: number; content: string }) =>
+      api.sendDm(conversationId, content),
+  });
+
+export const useSetBadgeMutation = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (badge: string) => api.setCustomBadge(badge),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
+  });
+};
+
+// Realtime DM cache helpers — the ws `dm:new` handler appends here.
+export function appendDmToCache(conversationId: number, msg: DmMessage) {
+  queryClient.setQueryData<{ messages: DmMessage[]; hasMore: boolean }>(["dm-messages", conversationId], (old) => {
+    if (!old) return old; // thread never opened — the fetch will include it
+    if (old.messages.some((m) => m.id === msg.id)) return old; // dedupe (own echo)
+    return { ...old, messages: [...old.messages, msg] };
+  });
+  // Keep the sidebar conversation list fresh: update last_message in place.
+  queryClient.setQueryData<DmConversation[]>(["dm-conversations"], (old) => {
+    if (!old) return old;
+    return old.map((c) => (c.id === conversationId ? { ...c, last_message: msg } : c));
+  });
+}
 
 // ── realtime cache helpers (used by ChatPage's ws wiring) ────────────
 

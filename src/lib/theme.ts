@@ -53,7 +53,7 @@ export const DISPLAY_FONTS: FontDef[] = [
   { id: "Poppins", label: "Poppins", css: "Poppins:wght@400;500;600;700;800", sample: "Sypher" },
   { id: "Fraunces", label: "Fraunces", css: "Fraunces:opsz,wght@9..144,500;9..144,700", sample: "Sypher" },
   { id: "Playfair Display", label: "Playfair Display", css: "Playfair+Display:wght@500;600;700", sample: "Sypher" },
-  { id: "Bebas Neue", label: "Bebas Neue", css: "Bebas+Neue&display=swap", sample: "SYPHER" },
+  { id: "Bebas Neue", label: "Bebas Neue", css: "Bebas+Neue", sample: "SYPHER" },
   { id: "JetBrains Mono", label: "JetBrains Mono", css: "JetBrains+Mono:wght@400;600;700", sample: "Sypher" },
 ];
 

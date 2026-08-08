@@ -15,7 +15,7 @@ export default function JoinInfoScreen({ server, onJoin, onBack }: Props) {
       <div className="card w-full max-w-md animate-fadeUp overflow-hidden">
         <div
           className="relative h-36 w-full"
-          style={{ background: `linear-gradient(135deg, ${server.icon_color}, #fb7185)` }}
+          style={{ background: server.icon_color }}
         >
           <div className="absolute inset-0 bg-black/25" />
           <div className="absolute left-6 top-16 flex items-end gap-3">

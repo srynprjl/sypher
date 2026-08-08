@@ -1,4 +1,4 @@
--- Nefonym MySQL schema
+-- Sypher MySQL schema
 -- Auto-applied on boot when MySQL is reachable (see server/db.mjs). Older
 -- databases are ALTERed in place by migrateUuidColumns() so existing rows
 -- survive the int -> CHAR(36) id change (old numeric ids stay valid strings).
@@ -18,9 +18,13 @@ CREATE TABLE IF NOT EXISTS servers (
   -- 'public' = listed in the public directory so anyone can find and join it
   -- 'all'    = admin only: shown in every visitor's sidebar (broadcast)
   visibility VARCHAR(10) NOT NULL DEFAULT 'link',
+  -- Optional custom invite-link slug: /c/<slug> instead of /s/<uuid>.
+  -- Must be unique; NULL = use the uuid link.
+  slug VARCHAR(64) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_servers_owner (owner_id),
-  INDEX idx_servers_visibility (visibility)
+  INDEX idx_servers_visibility (visibility),
+  UNIQUE KEY uq_servers_slug (slug)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- User accounts (open registration). Admins are users with role='admin' —
@@ -31,6 +35,9 @@ CREATE TABLE IF NOT EXISTS users (
   username VARCHAR(32) NOT NULL UNIQUE,
   password_hash VARCHAR(100) NOT NULL,
   role ENUM('user','admin') NOT NULL DEFAULT 'user',
+  -- Optional self-set badge shown next to the user's name in chat
+  -- (e.g. 'DEV', 'Founder'). Replaces the auto [USER]/[OWNER] badge.
+  custom_badge VARCHAR(24) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -64,6 +71,10 @@ CREATE TABLE IF NOT EXISTS messages (
   display_name VARCHAR(32) NOT NULL,
   is_anon TINYINT(1) NOT NULL DEFAULT 1,
   content TEXT NOT NULL,
+  -- At-rest encrypted body (AES-256-GCM, keyed by JWT_SECRET — server/crypto.mjs).
+  -- content keeps legacy plaintext for rows created before encryption; new
+  -- messages store ciphertext here and leave content empty.
+  content_enc TEXT NULL,
   -- Media attachment (JSON: {url, name, size, mime, kind}) — files live in
   -- UPLOAD_DIR or ./uploads; this stores only the reference.
   attachment TEXT NULL,
@@ -93,6 +104,30 @@ CREATE TABLE IF NOT EXISTS payments (
   ip VARCHAR(64) NOT NULL DEFAULT '',
   user_agent VARCHAR(300) NOT NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Direct messages between logged-in users. Conversations pair two users
+-- (user_a < user_b always, so the unique key dedupes both directions).
+CREATE TABLE IF NOT EXISTS conversations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_a INT NOT NULL,
+  user_b INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_conversation_pair (user_a, user_b),
+  INDEX idx_conv_a (user_a),
+  INDEX idx_conv_b (user_b)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dm_messages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  conversation_id INT NOT NULL,
+  sender_id INT NOT NULL,
+  -- TEXT columns can't take a DEFAULT on MySQL 5.7 (cPanel) — leave it bare.
+  content TEXT NOT NULL,
+  content_enc TEXT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX idx_dm_conv (conversation_id, created_at),
+  CONSTRAINT fk_dm_conv FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS visits (

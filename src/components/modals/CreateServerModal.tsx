@@ -14,7 +14,7 @@ interface Props {
   onSubmit: (fields: ServerFields) => Promise<void>;
 }
 
-const EMPTY = { name: "", description: "", welcome_text: "", visibility: "link" as ServerVisibility, cooldown: "5" };
+const EMPTY = { name: "", description: "", welcome_text: "", visibility: "link" as ServerVisibility, cooldown: "5", slug: "" };
 
 export default function CreateServerModal({ open, onClose, isAdmin, onSubmit }: Props) {
   const [form, setForm] = useState(EMPTY);
@@ -37,6 +37,7 @@ export default function CreateServerModal({ open, onClose, isAdmin, onSubmit }: 
         welcome_text: form.welcome_text.trim(),
         cooldown_seconds: clampCooldown(form.cooldown),
         visibility: form.visibility,
+        slug: form.slug.trim() ? form.slug.trim().toLowerCase() : null,
       });
       onClose();
     } catch (e) {
@@ -86,6 +87,24 @@ export default function CreateServerModal({ open, onClose, isAdmin, onSubmit }: 
           />
         </div>
         <VisibilityPicker value={form.visibility} onChange={(v) => set("visibility", v)} isAdmin={isAdmin} />
+        <div>
+          <span className="label">Custom invite link (optional)</span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-dim">/c/</span>
+            <input
+              className="input flex-1"
+              placeholder="my-room"
+              maxLength={32}
+              value={form.slug}
+              onChange={(e) => set("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
+            />
+          </div>
+          <p className="mt-1 text-[11px] text-faint">
+            {form.slug.trim()
+              ? `Shareable link: /c/${form.slug.trim().toLowerCase()}`
+              : "Set a short custom link like /c/my-room, or leave empty for the auto-generated one."}
+          </p>
+        </div>
         {err && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{err}</p>}
         <button onClick={() => void submit()} disabled={busy} className="btn-primary w-full disabled:opacity-60">
           {busy ? "Creating…" : "Create server"}

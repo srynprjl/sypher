@@ -30,18 +30,6 @@ export function initials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-// Warm avatar gradients — amber/rose/ember tones that fit the theme.
-const GRADIENTS: [string, string][] = [
-  ["#f97316", "#fbbf24"],
-  ["#fb7185", "#f59e0b"],
-  ["#f59e0b", "#fb923c"],
-  ["#f87171", "#fbbf24"],
-  ["#e879f9", "#fb7185"],
-  ["#34d399", "#fbbf24"],
-  ["#fb7185", "#e879f9"],
-  ["#fbbf24", "#fb7185"],
-];
-
 // Discord-style solid username color (readable on the dark chat background).
 export function hashColor(name: string): string {
   let h = 0;
@@ -50,10 +38,28 @@ export function hashColor(name: string): string {
   return `hsl(${hue} 58% 62%)`;
 }
 
-export function hashGradient(name: string): [string, string] {
+// Flat avatar palette — solid fills, no gradients (the design language is
+// flat: surfaces are solid fills + hairline borders). Hashed by name so each
+// person keeps one stable color across the app.
+const AVATAR_COLORS = [
+  "#f97316",
+  "#f59e0b",
+  "#fb7185",
+  "#e879f9",
+  "#8b5cf6",
+  "#6366f1",
+  "#22d3ee",
+  "#34d399",
+  "#facc15",
+  "#fb923c",
+  "#f43f5e",
+  "#14b8a6",
+];
+
+export function hashSolid(name: string): string {
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return GRADIENTS[h % GRADIENTS.length];
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
 }
 
 // Parse a cooldown-seconds input (string or number). Unlike `Number(x) || 5`,

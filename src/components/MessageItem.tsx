@@ -1,8 +1,28 @@
 import { motion } from "framer-motion";
 import { Download, FileText, Pencil, Reply, Trash2 } from "lucide-react";
 import type { Attachment, Message } from "../lib/types";
-import { discordTime, hashColor, initials } from "../lib/format";
+import { discordTime, hashColor, hashSolid, initials } from "../lib/format";
 import { formatBytes } from "../lib/media";
+
+// Identity badge chip styling. Badges are computed server-side (routes/
+// messages.mjs): ANON · GUEST · USER · OWNER · ADMIN · <custom user badge>.
+function badgeCls(badge: string): string {
+  switch (badge) {
+    case "ANON":
+      return "border-edge bg-void/50 text-dim italic";
+    case "GUEST":
+      return "border-edge/80 bg-void/40 text-faint";
+    case "OWNER":
+      return "border-gold/40 bg-gold/15 text-gold";
+    case "ADMIN":
+      return "border-accent/40 bg-accent/15 text-accent";
+    case "USER":
+      return "border-edge bg-panel2/60 text-dim";
+    default:
+      // Custom self-set badge — accent styled like a role badge.
+      return "border-accent/40 bg-accent/15 text-accent";
+  }
+}
 
 // Renders a message attachment: image (click to open full size), audio player,
 // video player, or a generic file chip with size + download.
@@ -105,42 +125,45 @@ export default function MessageItem({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.12 }}
-      className={`group relative flex gap-3.5 px-4 py-0.5 hover:bg-white/[0.025] ${isGroupStart ? "mt-[17px]" : ""}`}
+      className={`group relative flex gap-3 px-3 py-[1px] hover:bg-white/[0.025] ${isGroupStart ? "mt-3" : ""}`}
     >
       {isGroupStart ? (
         <span
-          className="mt-0.5 grid h-10 w-10 shrink-0 select-none place-items-center rounded-2xl text-[14px] font-bold text-white shadow-lg"
-          style={{ background: `linear-gradient(135deg, ${nameColor}, #2d2434)` }}
+          className="mt-0.5 grid h-8 w-8 shrink-0 select-none place-items-center rounded-xl text-[11px] font-bold text-white shadow-md"
+          style={{ background: hashSolid(m.display_name) }}
         >
           {initials(m.display_name)}
         </span>
       ) : (
-        <span className="w-10 shrink-0" />
+        <span className="w-8 shrink-0" />
       )}
 
       <div className="min-w-0 flex-1">
         {isGroupStart && (
           <div className="flex items-baseline gap-1.5">
             <span
-              className={`text-[15px] font-medium leading-5 ${m.is_anon ? "italic opacity-80" : ""}`}
+              className={`text-[13.5px] font-medium leading-4 ${m.is_anon ? "italic opacity-80" : ""}`}
               style={{ color: nameColor }}
             >
               {m.display_name}
             </span>
-            <span className="text-[11px] text-faint">{discordTime(m.created_at)}</span>
-            {m.is_anon && (
-              <span className="rounded-md border border-edge bg-void/50 px-1 text-[9px] font-bold uppercase tracking-wider text-dim">
-                anon
+            <span className="text-[10px] text-faint">{discordTime(m.created_at)}</span>
+            {m.badge && (
+              <span
+                className={`rounded-md border px-1 py-px text-[8px] font-bold uppercase tracking-wider ${badgeCls(m.badge)}`}
+                title={`Badge: ${m.badge}`}
+              >
+                {m.badge}
               </span>
             )}
           </div>
         )}
 
         {m.reply && (
-          <div className="mt-0.5 flex items-center gap-1.5 border-l-2 border-accent/50 pl-2 text-[13px] leading-5">
+          <div className="mt-0.5 flex items-center gap-1.5 border-l-2 border-accent/50 pl-2 text-xs leading-4">
             <span
-              className="grid h-4 w-4 shrink-0 place-items-center rounded-md text-[7px] font-bold text-white"
-              style={{ background: `linear-gradient(135deg, ${hashColor(m.reply.display_name)}, hsl(0 0% 45%))` }}
+              className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-md text-[6px] font-bold text-white"
+              style={{ background: hashSolid(m.reply.display_name) }}
             >
               {initials(m.reply.display_name).slice(0, 1)}
             </span>
@@ -151,45 +174,45 @@ export default function MessageItem({
           </div>
         )}
         {m.reply_to && !m.reply && (
-          <div className="mt-0.5 flex items-center gap-1.5 pl-2 text-[13px] italic leading-5 text-faint">
+          <div className="mt-0.5 flex items-center gap-1.5 pl-2 text-xs italic leading-4 text-faint">
             ↩ reply to a deleted message
           </div>
         )}
 
         {m.content && (
-          <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.375rem] text-ink/95">
+          <p className="whitespace-pre-wrap break-words text-[13.5px] leading-[1.35] text-ink/95">
             {m.content}
-            {m.edited_at && <span className="ml-1.5 text-[10px] text-faint">(edited)</span>}
+            {m.edited_at && <span className="ml-1.5 text-[9px] text-faint">(edited)</span>}
           </p>
         )}
         {m.attachment && <AttachmentView a={m.attachment} />}
       </div>
 
       {/* hover action bar */}
-      <div className="absolute -top-4 right-4 z-10 flex items-center rounded-xl border border-edge bg-void/90 shadow-lg backdrop-blur-sm opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="absolute -top-3 right-3 z-10 flex items-center rounded-lg border border-edge bg-void/90 shadow-md opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">
         <button
           title="Reply"
           onClick={() => onReply(m)}
-          className="rounded-xl p-1.5 text-dim transition-colors hover:bg-panel2 hover:text-ink"
+          className="rounded-lg p-1 text-dim transition-colors hover:bg-panel2 hover:text-ink"
         >
-          <Reply className="h-4 w-4" />
+          <Reply className="h-3.5 w-3.5" />
         </button>
         {canEdit && (
           <button
             title="Edit"
             onClick={() => onEdit(m)}
-            className="rounded-xl p-1.5 text-dim transition-colors hover:bg-panel2 hover:text-ink"
+            className="rounded-lg p-1 text-dim transition-colors hover:bg-panel2 hover:text-ink"
           >
-            <Pencil className="h-4 w-4" />
+            <Pencil className="h-3.5 w-3.5" />
           </button>
         )}
         {canDelete && (
           <button
             title={m.mine ? "Delete" : "Delete (admin)"}
             onClick={() => onDelete(m)}
-            className="rounded-xl p-1.5 text-dim transition-colors hover:bg-danger hover:text-white"
+            className="rounded-lg p-1 text-dim transition-colors hover:bg-danger hover:text-white"
           >
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         )}
       </div>

@@ -68,12 +68,30 @@ export async function getServer(id) {
   return memory.servers.find((s) => s.id === id) || null;
 }
 
-export async function createServer({ name, description, welcome_text, icon_color, cooldown_seconds, owner_id = null, visibility = "link" }) {
+// Resolve a custom invite-link slug (/c/<slug>).
+export async function getServerBySlug(slug) {
+  if (isMysql()) {
+    const rows = await select("SELECT * FROM servers WHERE slug = ?", [slug]);
+    return rows[0] || null;
+  }
+  return memory.servers.find((s) => s.slug === slug) || null;
+}
+
+// Is a slug already in use by another server? (409 on PATCH/create.)
+export async function slugTaken(slug, exceptId = null) {
+  if (isMysql()) {
+    const rows = await select("SELECT id FROM servers WHERE slug = ? AND id <> ?", [slug, exceptId || ""]);
+    return rows.length > 0;
+  }
+  return memory.servers.some((s) => s.slug === slug && s.id !== exceptId);
+}
+
+export async function createServer({ name, description, welcome_text, icon_color, cooldown_seconds, owner_id = null, visibility = "link", slug = null }) {
   const id = newId();
   if (isMysql()) {
     await run(
-      "INSERT INTO servers (id, name, description, welcome_text, icon_color, cooldown_seconds, owner_id, visibility) VALUES (?,?,?,?,?,?,?,?)",
-      [id, name, description, welcome_text || "", icon_color || "#f97316", cooldown_seconds, owner_id, visibility]
+      "INSERT INTO servers (id, name, description, welcome_text, icon_color, cooldown_seconds, owner_id, visibility, slug) VALUES (?,?,?,?,?,?,?,?,?)",
+      [id, name, description, welcome_text || "", icon_color || "#f97316", cooldown_seconds, owner_id, visibility, slug]
     );
     return getServer(id);
   }
@@ -86,6 +104,7 @@ export async function createServer({ name, description, welcome_text, icon_color
     cooldown_seconds,
     owner_id,
     visibility,
+    slug,
     created_at: new Date().toISOString(),
   };
   memory.servers.push(s);

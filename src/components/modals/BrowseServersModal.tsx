@@ -29,7 +29,7 @@ export default function BrowseServersModal({ open, onClose, servers, isJoined, o
             >
               <span
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-sm font-bold text-white"
-                style={{ background: `linear-gradient(135deg, ${s.icon_color}, #fb7185)` }}
+                style={{ background: s.icon_color }}
               >
                 {s.name.slice(0, 2).toUpperCase()}
               </span>

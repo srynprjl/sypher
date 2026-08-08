@@ -21,6 +21,7 @@ export interface ServerFields {
   welcome_text?: string;
   cooldown_seconds?: number;
   visibility?: ServerVisibility;
+  slug?: string | null; // custom invite link /c/<slug>; null clears it
 }
 export const createServer = (body: ServerFields) => request<ServerInfo>("/servers", { method: "POST", body: JSON.stringify(body) });
 export const updateServer = (id: string, fields: ServerFields) =>
@@ -28,3 +29,5 @@ export const updateServer = (id: string, fields: ServerFields) =>
 export const deleteServer = (id: string) => request<{ ok: boolean }>(`/servers/${id}`, { method: "DELETE" });
 export const joinServer = (id: string) => request<{ ok: boolean }>(`/servers/${id}/join`, { method: "POST" });
 export const listPublicServers = () => request<ServerInfo[]>("/servers/public");
+// Resolve a custom invite link (/c/<slug>) to its server.
+export const getServerBySlug = (slug: string) => request<ServerDetail>(`/servers/slug/${encodeURIComponent(slug)}`);

@@ -10,6 +10,7 @@ import { messageRoutes } from "./messages.mjs";
 import { paymentRoutes } from "./payments.mjs";
 import { trackingRoutes } from "./tracking.mjs";
 import { adminRoutes } from "./admin.mjs";
+import { dmRoutes } from "./dms.mjs";
 import { uploadRoutes, uploadsStatic } from "./upload.mjs";
 
 export function createRoutes(hub) {
@@ -42,6 +43,7 @@ export function createRoutes(hub) {
 
   router.use(serverRoutes(hub));
   router.use(messageRoutes(hub));
+  router.use(dmRoutes(hub));
   router.use(paymentRoutes());
   router.use(trackingRoutes());
   router.use(adminRoutes(hub));

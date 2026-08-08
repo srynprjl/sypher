@@ -28,7 +28,7 @@ export function createHub(server) {
   function guestIdFrom(req) {
     // 1) Same-origin (or SameSite=None cookie): read the guest cookie.
     const cookies = req.headers.cookie || "";
-    const match = cookies.match(new RegExp(`(?:^|;\\s*)nefonym_guest=([^;]+)`));
+    const match = cookies.match(new RegExp(`(?:^|;\\s*)sypher_guest=([^;]+)`));
     if (match) {
       const id = decodeURIComponent(match[1]);
       if (GUEST_RE.test(id)) return id;
@@ -110,6 +110,14 @@ export function createHub(server) {
 
   function relaySignal(targetId, payload) {
     const sockets = sessionSockets.get(targetId);
+    if (!sockets) return;
+    for (const ws of sockets) send(ws, payload);
+  }
+
+  // Direct-message delivery: push an event to every socket of a logged-in user
+  // (session ids are "u:<userId>" — see the connection handler below).
+  function broadcastToUser(userId, payload) {
+    const sockets = sessionSockets.get(`u:${userId}`);
     if (!sockets) return;
     for (const ws of sockets) send(ws, payload);
   }
@@ -269,6 +277,7 @@ export function createHub(server) {
     wss,
     broadcastToChannel,
     broadcastAll,
+    broadcastToUser,
     close: () => {
       clearInterval(flushTimer);
       clearInterval(heartbeat);

@@ -8,6 +8,10 @@ export const GUEST_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 export const MAX_MSG = 4000;
 export const USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
 export const SERVER_ID_RE = /^[a-zA-Z0-9-]{1,64}$/;
+// Custom invite-link slugs: /c/<slug>.
+export const SLUG_RE = /^[a-z0-9-]{3,32}$/;
+// Self-set chat badge: short, printable, no markup.
+export const BADGE_RE = /^[a-zA-Z0-9_\-+]{1,24}$/;
 
 // Whitelisted membership plans — amounts are decided here, never by the client.
 export const PLANS = {
@@ -54,7 +58,11 @@ export function requireRole(role) {
   return (req, res, next) => {
     const user = currentUser(req);
     if (!user) return res.status(401).json({ error: "Not authorized" });
-    if (user.role !== role) return res.status(403).json({ error: "Insufficient permissions" });
+    // "user" means any logged-in account (admins are users with a role);
+    // "admin" stays strictly admin-only. This keeps admins able to DM and
+    // set badges without opening admin routes to regular users.
+    const ok = role === "user" ? user.role === "user" || user.role === "admin" : user.role === role;
+    if (!ok) return res.status(403).json({ error: "Insufficient permissions" });
     req.user = user;
     next();
   };
