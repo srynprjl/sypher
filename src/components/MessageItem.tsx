@@ -69,7 +69,7 @@ export default function MessageItem({
       {isGroupStart ? (
         <span
           className="mt-0.5 grid h-10 w-10 shrink-0 select-none place-items-center rounded-2xl text-[14px] font-bold text-white shadow-lg"
-          style={{ background: `linear-gradient(135deg, ${nameColor}, #1a2336)` }}
+          style={{ background: `linear-gradient(135deg, ${nameColor}, #2d2434)` }}
         >
           {initials(m.display_name)}
         </span>

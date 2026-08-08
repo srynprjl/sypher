@@ -115,11 +115,3 @@ export function useSocketStatus(): SocketStatus {
   return status;
 }
 
-export function useWsEvent<T = any>(type: string, handler: (data: T) => void) {
-  useEffect(() => {
-    const h = (data: any) => handler(data as T);
-    chatSocket.on(type, h);
-    return () => chatSocket.off(type, h);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [type, handler]);
-}

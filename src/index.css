@@ -2,8 +2,29 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── shadcn/ui design tokens (dark-only app) ─────────────────────── */
 :root {
   color-scheme: dark;
+  --background: 262 21% 8%;
+  --foreground: 330 25% 94%;
+  --card: 260 16% 13%;
+  --card-foreground: 330 25% 94%;
+  --popover: 260 16% 13%;
+  --popover-foreground: 330 25% 94%;
+  --primary: 24 94% 53%;
+  --primary-foreground: 25 55% 10%;
+  --secondary: 264 14% 19%;
+  --secondary-foreground: 330 25% 94%;
+  --muted: 264 14% 19%;
+  --muted-foreground: 322 18% 66%;
+  --accent: 267 15% 18%;
+  --accent-foreground: 330 25% 94%;
+  --destructive: 350 89% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 268 15% 24%;
+  --input: 268 15% 24%;
+  --ring: 24 94% 53%;
+  --radius: 1rem;
 }
 
 html,
@@ -15,31 +36,31 @@ body,
 body {
   @apply bg-base text-ink font-sans antialiased;
   touch-action: manipulation; /* no double-tap zoom on buttons (mobile) */
-  background-image: linear-gradient(rgba(139, 92, 246, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(139, 92, 246, 0.035) 1px, transparent 1px);
+  background-image: linear-gradient(rgba(249, 115, 22, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(249, 115, 22, 0.04) 1px, transparent 1px);
   background-size: 44px 44px;
 }
 
 ::selection {
-  background: rgba(139, 92, 246, 0.45);
+  background: rgba(249, 115, 22, 0.45);
   color: #fff;
 }
 
-/* Slim, low-contrast scrollbars that fit the void */
+/* Slim, low-contrast scrollbars that fit the ember void */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #232c44 transparent;
+  scrollbar-color: #352a40 transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #232c44;
+  background: #352a40;
   border-radius: 8px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: #33406b;
+  background: #4a3b56;
 }
 *::-webkit-scrollbar-track {
   background: transparent;
@@ -49,12 +70,16 @@ body {
   .panel {
     @apply bg-panel;
   }
+  /* Floating glass panel — the app's signature surface */
+  .panel-glass {
+    @apply rounded-3xl border border-edge/60 bg-panel/75 shadow-card backdrop-blur-xl;
+  }
   /* Glassy card: subtle border + inner highlight + depth shadow */
   .card {
-    @apply rounded-2xl border border-edge/80 bg-panel/90 shadow-card backdrop-blur-sm;
+    @apply rounded-3xl border border-edge/70 bg-panel/90 shadow-card backdrop-blur-sm;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-glowSm transition-all hover:bg-acc2 hover:shadow-glow active:translate-y-px disabled:pointer-events-none disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-accent to-rosex px-4 py-2.5 text-sm font-semibold text-white shadow-glowSm transition-all hover:brightness-110 hover:shadow-glow active:translate-y-px disabled:pointer-events-none disabled:opacity-40;
   }
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-dim transition-colors hover:bg-panel2 hover:text-ink;

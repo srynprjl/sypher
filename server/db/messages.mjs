@@ -1,0 +1,114 @@
+// Messages.
+import { isMysql, memory, persistMemory, run, select, sequence } from "./index.mjs";
+
+function publicMessage(m, identityId) {
+  return {
+    id: m.id,
+    channel_id: m.channel_id,
+    sender_id: m.sender_id,
+    display_name: m.display_name,
+    is_anon: Boolean(m.is_anon),
+    content: m.content,
+    reply_to: m.reply_to,
+    created_at: m.created_at,
+    edited_at: m.edited_at,
+    mine: m.sender_id === identityId,
+  };
+}
+
+export async function hydrateReplies(msgs, identityId) {
+  const out = [];
+  for (const m of msgs) {
+    const pm = publicMessage(m, identityId);
+    if (m.reply_to) {
+      const parent = await getMessage(m.reply_to);
+      pm.reply = parent
+        ? {
+            id: parent.id,
+            display_name: parent.display_name,
+            is_anon: Boolean(parent.is_anon),
+            content: parent.content,
+            created_at: parent.created_at,
+          }
+        : null; // parent deleted
+    }
+    out.push(pm);
+  }
+  return out;
+}
+
+export async function getMessages(channelId, { before = null, limit = 40 } = {}) {
+  if (isMysql()) {
+    const params = [channelId];
+    let sql = "SELECT * FROM messages WHERE channel_id = ?";
+    if (before) {
+      sql += " AND id < ? ORDER BY id DESC LIMIT ?";
+      params.push(before, limit);
+    } else {
+      sql += " ORDER BY id DESC LIMIT ?";
+      params.push(limit);
+    }
+    const rows = await select(sql, params);
+    return rows.reverse(); // newest-last → oldest-first for the UI
+  }
+  // memory.messages is insertion-ordered (oldest → newest), so the last `limit`
+  // items ARE the newest — returned as-is (oldest → newest).
+  let msgs = memory.messages.filter((m) => m.channel_id === channelId);
+  if (before) msgs = msgs.filter((m) => m.id < before);
+  return msgs.slice(-limit);
+}
+
+export async function getMessage(id) {
+  if (isMysql()) {
+    const rows = await select("SELECT * FROM messages WHERE id = ?", [id]);
+    return rows[0] || null;
+  }
+  return memory.messages.find((m) => m.id === id) || null;
+}
+
+export async function createMessage({ channel_id, sender_id, display_name, is_anon, content, reply_to, ip_hash }) {
+  if (isMysql()) {
+    const res = await run(
+      "INSERT INTO messages (channel_id, sender_id, display_name, is_anon, content, reply_to, ip_hash) VALUES (?,?,?,?,?,?,?)",
+      [channel_id, sender_id, display_name, is_anon ? 1 : 0, content, reply_to || null, ip_hash]
+    );
+    return getMessage(res.insertId);
+  }
+  const m = {
+    id: ++sequence.messages,
+    channel_id,
+    sender_id,
+    display_name,
+    is_anon,
+    content,
+    reply_to: reply_to || null,
+    ip_hash: ip_hash || null,
+    created_at: new Date().toISOString(),
+    edited_at: null,
+  };
+  memory.messages.push(m);
+  persistMemory();
+  return m;
+}
+
+export async function updateMessage(id, { content }) {
+  if (isMysql()) {
+    await run("UPDATE messages SET content = ?, edited_at = CURRENT_TIMESTAMP(3) WHERE id = ?", [content, id]);
+    return getMessage(id);
+  }
+  const m = memory.messages.find((x) => x.id === id);
+  if (!m) return null;
+  m.content = content;
+  m.edited_at = new Date().toISOString();
+  persistMemory();
+  return m;
+}
+
+export async function deleteMessage(id) {
+  if (isMysql()) {
+    await run("DELETE FROM messages WHERE id = ?", [id]);
+    return;
+  }
+  memory.messages = memory.messages.filter((m) => m.id !== id);
+  persistMemory();
+}

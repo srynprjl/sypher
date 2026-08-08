@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Gift, Plus, Smile, User, X } from "lucide-react";
 import { useApp } from "../lib/store";
+import Modal from "./Modal";
 
 const MAX = 4000;
 
@@ -159,56 +160,53 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
         </button>
       </div>
 
-      {/* name chooser */}
-      {askName && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-void/80 p-4 backdrop-blur-md" onClick={() => setAskName(false)}>
-          <div className="card w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
-            <h3 className="font-display mb-1 text-base font-bold text-ink">What should people call you?</h3>
-            <p className="mb-4 text-xs text-dim">
-              Pick a display name, or stay anonymous. You can change it anytime.
-            </p>
-            <input
-              autoFocus
-              value={draftName}
-              maxLength={32}
-              onChange={(e) => setDraftName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && draftName.trim()) {
-                  setName(draftName.trim().slice(0, 32));
-                  setAnon(false);
-                  setAskName(false);
-                }
-              }}
-              placeholder="Your name"
-              className="input"
-            />
-            <div className="mt-4 flex items-center gap-2">
-              <button
-                onClick={() => {
-                  setName(draftName.trim().slice(0, 32));
-                  setAnon(false);
-                  setAskName(false);
-                }}
-                disabled={!draftName.trim()}
-                className="btn-primary flex-1"
-              >
-                Use this name
-              </button>
-              <button
-                onClick={() => {
-                  anonTouched.current = true;
-                  setName("");
-                  setAnon(true);
-                  setAskName(false);
-                }}
-                className="btn-ghost"
-              >
-                Stay Anon
-              </button>
-            </div>
-          </div>
+      {/* name chooser (shadcn Dialog via the app Modal) */}
+      <Modal
+        open={askName}
+        onClose={() => setAskName(false)}
+        title="What should people call you?"
+        subtitle="Pick a display name, or stay anonymous. You can change it anytime."
+      >
+        <input
+          autoFocus
+          value={draftName}
+          maxLength={32}
+          onChange={(e) => setDraftName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && draftName.trim()) {
+              setName(draftName.trim().slice(0, 32));
+              setAnon(false);
+              setAskName(false);
+            }
+          }}
+          placeholder="Your name"
+          className="input"
+        />
+        <div className="mt-4 flex items-center gap-2">
+          <button
+            onClick={() => {
+              setName(draftName.trim().slice(0, 32));
+              setAnon(false);
+              setAskName(false);
+            }}
+            disabled={!draftName.trim()}
+            className="btn-primary flex-1"
+          >
+            Use this name
+          </button>
+          <button
+            onClick={() => {
+              anonTouched.current = true;
+              setName("");
+              setAnon(true);
+              setAskName(false);
+            }}
+            className="btn-ghost"
+          >
+            Stay Anon
+          </button>
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

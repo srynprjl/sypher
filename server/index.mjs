@@ -16,9 +16,10 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
-import { initDb, getMode, findUser, createUser } from "./db.mjs";
+import { initDb, getMode } from "./db/index.mjs";
+import { findUser, createUser } from "./db/users.mjs";
 import { hashPassword } from "./auth.mjs";
-import { createRoutes } from "./routes.mjs";
+import { createRoutes } from "./routes/index.mjs";
 import { createHub } from "./ws.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

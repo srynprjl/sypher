@@ -27,10 +27,6 @@ export function verifyToken(token) {
   }
 }
 
-export function readToken(cookieName, req) {
-  return req.cookies?.[cookieName] || null;
-}
-
 // Same-site cookies by default (single-process hosting: frontend served by the
 // backend). When the frontend and backend are hosted on different origins
 // (CORS_ORIGIN set), browsers require SameSite=None + Secure for cookies to be
@@ -38,7 +34,7 @@ export function readToken(cookieName, req) {
 // COOKIE_SECURE=false only if you knowingly run the backend over plain http.
 const separateFrontend = Boolean(process.env.CORS_ORIGIN);
 const forceInsecure = process.env.COOKIE_SECURE === "false";
-export const baseCookieOpts = {
+const baseCookieOpts = {
   httpOnly: true,
   sameSite: separateFrontend ? "none" : "lax",
   secure: separateFrontend && !forceInsecure,

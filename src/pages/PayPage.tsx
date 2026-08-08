@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   BadgeCheck,
   Check,
-  CreditCard,
   Crown,
   Gem,
   Lock,
@@ -15,6 +14,7 @@ import {
 } from "lucide-react";
 import { submitPayment } from "../lib/api";
 import { PLANS } from "../lib/types";
+import { Button } from "../components/ui/button";
 
 const BRAND_META: Record<string, { label: string; cls: string }> = {
   visa: { label: "VISA", cls: "text-[#1a1f71]" },
@@ -91,7 +91,7 @@ export default function PayPage() {
     return (
       <div className="grid min-h-full place-items-center p-4 sm:p-6">
         <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="card w-full max-w-md overflow-hidden">
-          <div className="h-1 w-full bg-gradient-to-r from-online via-cyanx to-accent" />
+          <div className="h-1 w-full bg-gradient-to-r from-online via-rosex to-accent" />
           <div className="p-8">
             <div className="flex items-center justify-between">
               <span className="font-display text-lg font-bold tracking-tight">
@@ -106,7 +106,7 @@ export default function PayPage() {
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
                 transition={{ type: "spring", stiffness: 220, damping: 14, delay: 0.1 }}
-                className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-online to-cyanx text-white shadow-glowSm"
+                className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-online to-rosex text-white shadow-glowSm"
               >
                 <Check className="h-8 w-8" />
               </motion.div>
@@ -159,14 +159,14 @@ export default function PayPage() {
   return (
     <div className="grid min-h-full place-items-center p-4 sm:p-6">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="card w-full max-w-3xl overflow-hidden">
-        <div className="h-1 w-full bg-gradient-to-r from-accent via-cyanx to-accent" />
+        <div className="h-1 w-full bg-gradient-to-r from-accent via-rosex to-gold" />
         <div className="p-6 sm:p-8">
           <Link to="/" className="mb-5 inline-flex items-center gap-1.5 text-xs text-dim hover:text-ink">
             <ArrowLeft className="h-3.5 w-3.5" /> back to the club
           </Link>
 
           <div className="flex flex-wrap items-center gap-3">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-accent to-cyanx text-white shadow-glow">
+            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-accent to-rosex text-white shadow-glow">
               <Crown className="h-6 w-6" />
             </span>
             <div>
@@ -275,7 +275,7 @@ export default function PayPage() {
 
               {error && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{error}</p>}
 
-              <button onClick={() => void handlePay()} disabled={phase === "processing"} className="btn-primary w-full !py-3 text-base">
+              <Button onClick={() => void handlePay()} disabled={phase === "processing"} size="lg" className="w-full text-base">
                 {phase === "processing" ? (
                   <>
                     <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
@@ -286,7 +286,7 @@ export default function PayPage() {
                     <Lock className="h-4 w-4" /> Pay {money(chosen.price)} · {chosen.label}
                   </>
                 )}
-              </button>
+              </Button>
             </div>
 
             {/* order summary */}

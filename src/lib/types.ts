@@ -88,14 +88,6 @@ export interface VisitRecord {
   created_at: string;
 }
 
-export interface TrackingInfo {
-  session_id: string;
-  ip: string;
-  location: { country: string; region: string; city: string };
-  user_agent: string;
-  visits: VisitRecord[];
-}
-
 // A registered account (open registration). Admins are users with role
 // "admin" — one login for everyone.
 export interface UserMe {

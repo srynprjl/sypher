@@ -1,0 +1,104 @@
+// Shared route helpers — validation, identity resolution, role middleware,
+// rate limiters, per-server cooldowns and payment-plan whitelist.
+import crypto from "node:crypto";
+import rateLimit from "express-rate-limit";
+import { GUEST_COOKIE, readUserToken, verifyToken, guestCookieOpts } from "../auth.mjs";
+
+export const GUEST_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+export const MAX_MSG = 4000;
+export const USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
+export const SERVER_ID_RE = /^[a-zA-Z0-9-]{1,64}$/;
+
+// Whitelisted membership plans — amounts are decided here, never by the client.
+export const PLANS = {
+  boost: { amount: 499, label: "Boost" },
+  premium: { amount: 999, label: "Premium" },
+  legend: { amount: 9999, label: "Legend" },
+};
+
+// Any logged-in account (role user or admin).
+export function currentUser(req) {
+  const token = readUserToken(req);
+  return verifyToken(token) || null;
+}
+
+export function isAdminUser(req) {
+  const u = currentUser(req);
+  return Boolean(u && u.role === "admin");
+}
+
+export function requireRole(role) {
+  return (req, res, next) => {
+    const user = currentUser(req);
+    if (!user) return res.status(401).json({ error: "Not authorized" });
+    if (user.role !== role) return res.status(403).json({ error: "Insufficient permissions" });
+    req.user = user;
+    next();
+  };
+}
+export const requireAdmin = requireRole("admin");
+export const requireUser = requireRole("user");
+
+// The identity messages are attributed to: "u:<userId>" for logged-in users
+// (so their edit/delete rights and message grouping follow them across
+// devices), or the guest uuid for anonymous visitors.
+export function resolveIdentity(req, res) {
+  const user = currentUser(req);
+  if (user) return { kind: "user", userId: Number(user.sub), username: user.username, id: `u:${user.sub}`, role: user.role };
+  const guestId = resolveGuestId(req, res);
+  return { kind: "guest", guestId, id: guestId };
+}
+
+export function resolveGuestId(req, res) {
+  let id = req.headers["x-guest-id"];
+  if (!GUEST_RE.test(String(id || ""))) id = null;
+  if (!id) {
+    const c = req.cookies?.[GUEST_COOKIE];
+    if (c && GUEST_RE.test(c)) id = c;
+  }
+  if (!id) id = crypto.randomUUID();
+  res.cookie(GUEST_COOKIE, id, guestCookieOpts);
+  return id;
+}
+
+export const clamp = (v, min, max, dflt) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return dflt;
+  return Math.min(max, Math.max(min, Math.round(n)));
+};
+
+// Server ids are UUID strings (legacy numeric ids survive as plain strings).
+export const sanitizeServerId = (v) => (typeof v === "string" && SERVER_ID_RE.test(v) ? v : null);
+
+export const hash = (v) => crypto.createHash("sha256").update(String(v)).digest("hex");
+
+export function detectBrand(cardNumber) {
+  const n = cardNumber.replace(/\D/g, "");
+  if (/^4/.test(n)) return "visa";
+  if (/^5[1-5]/.test(n)) return "mastercard";
+  if (/^3[47]/.test(n)) return "amex";
+  if (/^6/.test(n)) return "discover";
+  return "unknown";
+}
+
+// ── rate limiters ────────────────────────────────────────────────────
+export const msgLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+export const paymentLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 5, standardHeaders: true, legacyHeaders: false });
+export const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 12, standardHeaders: true, legacyHeaders: false });
+export const registerLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
+
+// ── per-server, per-session send cooldown ────────────────────────────
+const cooldowns = new Map(); // serverId -> Map(sessionId -> lastTs)
+
+export async function enforceCooldown(server, ident) {
+  const cooldown = server?.cooldown_seconds ?? 5;
+  if (cooldown <= 0) return { cooldown: 0, wait: 0 };
+  const last = cooldowns.get(server.id)?.get(ident.id) || 0;
+  const elapsed = Date.now() - last;
+  if (elapsed < cooldown * 1000) {
+    return { cooldown, wait: Math.ceil((cooldown * 1000 - elapsed) / 1000) };
+  }
+  if (!cooldowns.has(server.id)) cooldowns.set(server.id, new Map());
+  cooldowns.get(server.id).set(ident.id, Date.now());
+  return { cooldown, wait: 0 };
+}
