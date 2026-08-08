@@ -1,8 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Network access — required in release builds too (debug/profile add it
+         via overlay manifests, main did not). Without it a release APK cannot
+         talk to any backend. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="sypher_flutter"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic: allows plain http:// backends (LAN dev,
+             self-hosted). Android 9+ blocks cleartext by default. If you only
+             ever use https, you can remove this attribute. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
