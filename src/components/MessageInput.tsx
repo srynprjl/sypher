@@ -27,9 +27,9 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
   const taRef = useRef<HTMLTextAreaElement>(null);
   const anonTouched = useRef(false); // user explicitly chose anon/named via the toggle
 
-  // If a display name appears (e.g. picked in the welcome modal after this
-  // input mounted, or the user logs in), stop defaulting to "Anon" unless the
-  // user explicitly chose to stay anonymous.
+  // If a display name appears (e.g. picked in the onboarding after this input
+  // mounted, or the user logs in), stop defaulting to "Anon" unless the user
+  // explicitly chose to stay anonymous.
   useEffect(() => {
     if (!anonTouched.current && (user?.username || name).trim()) setAnon(false);
   }, [user, name]);
@@ -66,15 +66,15 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
 
   return (
     <div className="px-4 pb-6">
-      {/* compose settings row (Discord keeps this clean; our anon feature lives here) */}
+      {/* compose settings row */}
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs">
         <button
           onClick={() => {
             anonTouched.current = true;
             setAnon((a) => !a);
           }}
-          className={`inline-flex items-center gap-1.5 rounded-[4px] px-2 py-1 font-medium transition-colors ${
-            anon ? "bg-panel2 text-[#dbdee1]" : "bg-accent/20 text-accent hover:bg-accent/30"
+          className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-medium transition-colors ${
+            anon ? "bg-panel2 text-ink" : "bg-accent/20 text-accent hover:bg-accent/30"
           }`}
           title="Toggle between anonymous and your display name"
         >
@@ -87,7 +87,7 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
               setDraftName(name);
               setAskName(true);
             }}
-            className="rounded-[4px] px-2 py-1 font-medium text-dim transition-colors hover:text-[#dbdee1]"
+            className="rounded-lg px-2 py-1 font-medium text-dim transition-colors hover:text-ink"
           >
             set name
           </button>
@@ -96,33 +96,33 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
           {text.length}/{MAX}
         </span>
         {wait > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-[4px] bg-gold/15 px-2 py-0.5 font-semibold text-gold">
+          <span className="inline-flex items-center gap-1 rounded-lg bg-gold/15 px-2 py-0.5 font-semibold text-gold">
             ⏳ {wait}s
           </span>
         )}
       </div>
 
       {replyTo && (
-        <div className="mb-1.5 inline-flex max-w-full items-center gap-2 rounded-[4px] bg-panel2 px-3 py-1.5 text-xs">
+        <div className="mb-1.5 inline-flex max-w-full items-center gap-2 rounded-xl border border-edge/60 bg-panel2 px-3 py-1.5 text-xs">
           <span className="truncate text-dim">
             Replying to <span className="font-semibold text-accent">{replyTo.display_name}</span>:{" "}
             <span className="line-clamp-1 text-faint">{replyTo.content}</span>
           </span>
-          <button onClick={onClearReply} className="shrink-0 rounded p-0.5 text-faint hover:text-[#dbdee1]">
+          <button onClick={onClearReply} className="shrink-0 rounded p-0.5 text-faint hover:text-ink">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Discord input box */}
+      {/* input box */}
       <div
-        className={`flex items-end gap-1 rounded-lg bg-inputbg px-4 py-2.5 transition ${
+        className={`flex items-end gap-1 rounded-2xl border border-edge/70 bg-inputbg px-4 py-2.5 transition focus-within:border-accent/60 focus-within:shadow-input ${
           disabled || wait > 0 ? "opacity-50" : ""
         }`}
       >
         <button
           title="Attach (coming never)"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-dim transition-colors hover:bg-panel2"
         >
           <Plus className="h-6 w-6" />
         </button>
@@ -143,17 +143,17 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
               void handleSend();
             }
           }}
-          className="min-h-[36px] flex-1 resize-none bg-transparent px-1 text-[15px] leading-6 text-[#dbdee1] outline-none placeholder:text-faint"
+          className="min-h-[36px] flex-1 resize-none bg-transparent px-1 text-[15px] leading-6 text-ink outline-none placeholder:text-faint"
         />
         <button
           title="Gift (also fake)"
-          className="hidden h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 sm:grid"
+          className="hidden h-9 w-9 shrink-0 place-items-center rounded-xl text-dim transition-colors hover:bg-panel2 sm:grid"
         >
           <Gift className="h-6 w-6" />
         </button>
         <button
           title="Emoji (also fake)"
-          className="hidden h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 sm:grid"
+          className="hidden h-9 w-9 shrink-0 place-items-center rounded-xl text-dim transition-colors hover:bg-panel2 sm:grid"
         >
           <Smile className="h-6 w-6" />
         </button>
@@ -161,9 +161,9 @@ export default function MessageInput({ channelName, cooldown, replyTo, onClearRe
 
       {/* name chooser */}
       {askName && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => setAskName(false)}>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-void/80 p-4 backdrop-blur-md" onClick={() => setAskName(false)}>
           <div className="card w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
-            <h3 className="mb-1 text-base font-semibold">What should people call you?</h3>
+            <h3 className="font-display mb-1 text-base font-bold text-ink">What should people call you?</h3>
             <p className="mb-4 text-xs text-dim">
               Pick a display name, or stay anonymous. You can change it anytime.
             </p>

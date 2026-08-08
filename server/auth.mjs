@@ -1,29 +1,27 @@
 // Auth helpers — bcrypt password hashing + JWT sessions (httpOnly cookies).
-// Two independent session kinds:
-//   nefonym_admin — the site admin (short-lived, role "admin")
-//   nefonym_user  — registered user accounts (long-lived, role "user")
+// One account system: admins are users with role="admin". The JWT carries the
+// role so middleware can gate routes without a second database lookup.
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
 const SECRET = process.env.JWT_SECRET || "dev-insecure-secret-change-me";
-export const ADMIN_COOKIE = "nefonym_admin";
 export const USER_COOKIE = "nefonym_user";
 export const GUEST_COOKIE = "nefonym_guest";
 
-export const hashPassword = (plain) => bcrypt.hash(plain, 10);
+// bcrypt cost 12 — slower to hash, proportionally harder to brute-force.
+export const hashPassword = (plain) => bcrypt.hash(plain, 12);
 export const verifyPassword = (plain, hash) => bcrypt.compare(plain, hash);
 
-export function signAdmin(id, username) {
-  return jwt.sign({ sub: String(id), username, role: "admin" }, SECRET, { expiresIn: "12h" });
-}
-
-export function signUser(id, username) {
-  return jwt.sign({ sub: String(id), username, role: "user" }, SECRET, { expiresIn: "30d" });
+export function signUser(id, username, role = "user") {
+  return jwt.sign({ sub: String(id), username, role }, SECRET, { expiresIn: "30d" });
 }
 
 export function verifyToken(token) {
   try {
-    return jwt.verify(token, SECRET);
+    const payload = jwt.verify(token, SECRET);
+    // Reject tokens minted before this role format (defense in depth).
+    if (payload.role !== "user" && payload.role !== "admin") return null;
+    return payload;
   } catch {
     return null;
   }
@@ -40,20 +38,15 @@ export function readToken(cookieName, req) {
 // COOKIE_SECURE=false only if you knowingly run the backend over plain http.
 const separateFrontend = Boolean(process.env.CORS_ORIGIN);
 const forceInsecure = process.env.COOKIE_SECURE === "false";
-const baseCookieOpts = {
+export const baseCookieOpts = {
   httpOnly: true,
   sameSite: separateFrontend ? "none" : "lax",
   secure: separateFrontend && !forceInsecure,
   path: "/",
 };
 
-export const adminCookieOpts = { ...baseCookieOpts, maxAge: 12 * 60 * 60 * 1000 };
 export const userCookieOpts = { ...baseCookieOpts, maxAge: 30 * 24 * 60 * 60 * 1000 };
 export const guestCookieOpts = { ...baseCookieOpts, maxAge: 365 * 24 * 3600 * 1000 };
-
-export function readAdminToken(req) {
-  return req.cookies?.[ADMIN_COOKIE] || null;
-}
 
 export function readUserToken(req) {
   return req.cookies?.[USER_COOKIE] || null;

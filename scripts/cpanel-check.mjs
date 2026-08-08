@@ -47,7 +47,7 @@ check("NODE_ENV is production", has("NODE_ENV") && process.env.NODE_ENV === "pro
   has("NODE_ENV") ? `NODE_ENV=${process.env.NODE_ENV}` : "not set");
 check("PORT set (Passenger injects this)", has("PORT"),
   has("PORT") ? "set (value hidden)" : "not set — Passenger should inject it");
-check("ADMIN_USERNAME set", has("ADMIN_USERNAME"));
+check("ADMIN_USERNAME set (creates an admin user, role=admin)", has("ADMIN_USERNAME"));
 check("ADMIN_PASSWORD set", has("ADMIN_PASSWORD"));
 check("JWT_SECRET set", has("JWT_SECRET"));
 

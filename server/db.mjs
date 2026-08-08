@@ -6,8 +6,13 @@
 //   MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, MYSQL_DATABASE
 //   (or a single mysql:// URL in DATABASE_URL as a fallback)
 //   MYSQL_SSL=true to enable TLS (hosts that require it).
+//
+// Server ids are UUIDs (CHAR(36)). Existing databases that were created with
+// integer ids are ALTERed in place on boot (migrateUuidColumns) — old ids stay
+// valid as strings, new servers get fresh UUIDs.
 
 import mysql from "mysql2/promise";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,12 +26,13 @@ let dbError = null; // set when MySQL is configured but the connection failed
 export const getDbError = () => dbError;
 export const getMode = () => mode;
 
-let sequence = { servers: 0, channels: 0, messages: 0, admins: 0, payments: 0, visits: 0, users: 0, user_servers: 0 };
+const newId = () => crypto.randomUUID();
+
+let sequence = { channels: 0, messages: 0, payments: 0, visits: 0, users: 0, user_servers: 0 };
 const memory = {
   servers: [],
   channels: [],
   messages: [],
-  admins: [],
   payments: [],
   visits: [],
   users: [],
@@ -36,8 +42,7 @@ const memory = {
 // ── Demo-mode persistence ────────────────────────────────────────────
 // The in-memory store normally dies with the process, which made servers and
 // channels "disappear" on every restart. When not in test mode we snapshot the
-// store to data/db.json (gitignored) on each change and restore it on boot,
-// so demo data survives restarts. Configure MySQL for real persistence.
+// store to data/db.json (gitignored) on each change and restore it on boot.
 const DATA_DIR = path.join(__dirname, "..", "data");
 const DATA_FILE = path.join(DATA_DIR, "db.json");
 const persistent = process.env.NODE_ENV !== "test";
@@ -61,21 +66,29 @@ function loadMemory() {
     memory.servers = Array.isArray(saved.servers) ? saved.servers : [];
     memory.channels = Array.isArray(saved.channels) ? saved.channels : [];
     memory.messages = Array.isArray(saved.messages) ? saved.messages : [];
-    memory.admins = Array.isArray(saved.admins) ? saved.admins : [];
     memory.payments = Array.isArray(saved.payments) ? saved.payments : [];
     memory.visits = Array.isArray(saved.visits) ? saved.visits : [];
     memory.users = Array.isArray(saved.users) ? saved.users : [];
     memory.user_servers = Array.isArray(saved.user_servers) ? saved.user_servers : [];
-    // Legacy demo data (pre-visibility) is admin-created → treat as public.
+    // Migrate pre-UUID demo data: numeric ids become strings, legacy
+    // admin-created rows become visibility 'public', users get a role.
     for (const s of memory.servers) {
+      s.id = String(s.id);
       if (typeof s.visibility !== "string") s.visibility = "public";
-      if (typeof s.owner_id !== "number" && s.owner_id !== null) s.owner_id = null;
+      if (typeof s.welcome_text !== "string") s.welcome_text = "";
+      if (s.owner_id !== null && s.owner_id !== undefined && typeof s.owner_id !== "number") s.owner_id = null;
+    }
+    for (const c of memory.channels) c.server_id = String(c.server_id);
+    for (const u of memory.user_servers) {
+      u.server_id = String(u.server_id);
+      if (typeof u.user_id !== "number") u.user_id = Number(u.user_id);
+    }
+    for (const u of memory.users) {
+      if (u.role !== "admin") u.role = "user";
     }
     sequence = {
-      servers: saved.seq?.servers ?? memory.servers.reduce((m, s) => Math.max(m, s.id), 0),
       channels: saved.seq?.channels ?? memory.channels.reduce((m, s) => Math.max(m, s.id), 0),
       messages: saved.seq?.messages ?? memory.messages.reduce((m, s) => Math.max(m, s.id), 0),
-      admins: saved.seq?.admins ?? memory.admins.reduce((m, s) => Math.max(m, s.id), 0),
       payments: saved.seq?.payments ?? memory.payments.reduce((m, s) => Math.max(m, s.id), 0),
       visits: saved.seq?.visits ?? memory.visits.reduce((m, s) => Math.max(m, s.id), 0),
       users: saved.seq?.users ?? memory.users.reduce((m, s) => Math.max(m, s.id), 0),
@@ -108,9 +121,7 @@ function mysqlConfig() {
 
 async function runMigration(sql) {
   // Strip full-line "--" comments FIRST, then split on ";". Without this, a
-  // semicolon inside a comment (e.g. "created by an admin; otherwise…") would
-  // cut a CREATE TABLE statement in half and MySQL would reject the fragment —
-  // which is exactly what happened on the first MySQL boot.
+  // semicolon inside a comment would cut a CREATE TABLE statement in half.
   const clean = sql
     .split("\n")
     .filter((line) => !line.trim().startsWith("--"))
@@ -118,6 +129,35 @@ async function runMigration(sql) {
   for (const stmt of clean.split(";")) {
     const s = stmt.trim();
     if (s) await pool.query(s);
+  }
+}
+
+// Existing databases may predate UUID server ids (INT) and the role /
+// welcome_text / plan columns. ALTER them in place — old numeric ids remain
+// valid opaque strings, so nothing breaks.
+async function migrateExistingDb() {
+  const columnType = async (table, column) => {
+    const rows = await pool.query(`SHOW COLUMNS FROM \`${table}\` LIKE '${column}'`);
+    return rows[0][0]?.Type ?? null;
+  };
+  const hasColumn = (t, c) => columnType(t, c).then((t2) => Boolean(t2));
+
+  if ((await columnType("servers", "id"))?.startsWith("int")) {
+    await pool.query("ALTER TABLE servers MODIFY id CHAR(36) NOT NULL");
+  }
+  for (const [t, c] of [["channels", "server_id"], ["user_servers", "server_id"]]) {
+    if ((await columnType(t, c))?.startsWith("int")) {
+      await pool.query(`ALTER TABLE \`${t}\` MODIFY \`${c}\` CHAR(36) NOT NULL`);
+    }
+  }
+  if (!(await hasColumn("servers", "welcome_text"))) {
+    await pool.query("ALTER TABLE servers ADD COLUMN welcome_text VARCHAR(400) NOT NULL DEFAULT '' AFTER description");
+  }
+  if (!(await hasColumn("users", "role"))) {
+    await pool.query("ALTER TABLE users ADD COLUMN role ENUM('user','admin') NOT NULL DEFAULT 'user' AFTER password_hash");
+  }
+  if (!(await hasColumn("payments", "plan"))) {
+    await pool.query("ALTER TABLE payments ADD COLUMN plan VARCHAR(20) NOT NULL DEFAULT 'boost' AFTER cvv_hash");
   }
 }
 
@@ -129,6 +169,7 @@ export async function initDb() {
       await pool.query("SELECT 1");
       const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
       await runMigration(schema); // CREATE TABLE IF NOT EXISTS — tables are auto-created here
+      await migrateExistingDb(); // int id -> CHAR(36), new columns (no-op on fresh DBs)
       mode = "mysql";
       console.log("[db] Connected to MySQL — schema applied (tables ensured).");
       return;
@@ -150,19 +191,41 @@ export async function initDb() {
 const select = async (sql, params = []) => (await pool.query(sql, params))[0];
 const run = async (sql, params = []) => (await pool.query(sql, params))[0];
 
+const channelCount = async (serverId) => {
+  if (mode === "mysql") {
+    const rows = await select("SELECT COUNT(*) AS n FROM channels WHERE server_id = ?", [serverId]);
+    return Number(rows[0].n);
+  }
+  return memory.channels.filter((c) => c.server_id === serverId).length;
+};
+
+// Distinct identities that have sent at least one message in the server.
+// Used for the "N members" figure on the join info screen.
+export async function serverMemberCount(serverId) {
+  if (mode === "mysql") {
+    const rows = await select(
+      `SELECT COUNT(DISTINCT m.sender_id) AS n
+       FROM messages m JOIN channels c ON c.id = m.channel_id
+       WHERE c.server_id = ?`,
+      [serverId]
+    );
+    return Number(rows[0].n);
+  }
+  const chans = new Set(memory.channels.filter((c) => c.server_id === serverId).map((c) => c.id));
+  return new Set(memory.messages.filter((m) => chans.has(m.channel_id)).map((m) => m.sender_id)).size;
+}
+
 // ── Servers ──────────────────────────────────────────────────────────
 export async function listServers() {
   if (mode === "mysql") {
-    const rows = await select(
+    return select(
       `SELECT s.*, (SELECT COUNT(*) FROM channels c WHERE c.server_id = s.id) AS channel_count
-       FROM servers s ORDER BY s.id`
+       FROM servers s ORDER BY s.created_at`
     );
-    return rows;
   }
-  return memory.servers.map((s) => ({
-    ...s,
-    channel_count: memory.channels.filter((c) => c.server_id === s.id).length,
-  }));
+  return memory.servers
+    .map((s) => ({ ...s, channel_count: memory.channels.filter((c) => c.server_id === s.id).length }))
+    .sort((a, b) => (a.created_at > b.created_at ? 1 : -1));
 }
 
 // Servers a logged-in user owns or has messaged in (sidebar, synced devices).
@@ -172,7 +235,7 @@ export async function listMyServers(userId) {
       `SELECT s.*, (SELECT COUNT(*) FROM channels c WHERE c.server_id = s.id) AS channel_count
        FROM servers s
        WHERE s.owner_id = ? OR s.id IN (SELECT server_id FROM user_servers WHERE user_id = ?)
-       ORDER BY s.id`,
+       ORDER BY s.created_at`,
       [userId, userId]
     );
   }
@@ -185,18 +248,31 @@ export async function listMyServers(userId) {
   }));
 }
 
-// The public directory — anyone can browse & join these.
+// Admin-broadcast servers — shown in EVERY visitor's sidebar (visibility 'all').
+export async function listAllVisibleServers() {
+  if (mode === "mysql") {
+    return select(
+      `SELECT s.*, (SELECT COUNT(*) FROM channels c WHERE c.server_id = s.id) AS channel_count
+       FROM servers s WHERE s.visibility = 'all' ORDER BY s.created_at`
+    );
+  }
+  return memory.servers.filter((s) => s.visibility === "all").map((s) => ({
+    ...s,
+    channel_count: memory.channels.filter((c) => c.server_id === s.id).length,
+  }));
+}
+
+// The public directory — anyone can browse & join these ('public' + 'all').
 export async function listPublicServers() {
   if (mode === "mysql") {
     return select(
       `SELECT s.*, (SELECT COUNT(*) FROM channels c WHERE c.server_id = s.id) AS channel_count
-       FROM servers s WHERE s.visibility = 'public' ORDER BY s.id`
+       FROM servers s WHERE s.visibility IN ('public','all') ORDER BY s.created_at`
     );
   }
-  return memory.servers.filter((s) => s.visibility === "public").map((s) => ({
-    ...s,
-    channel_count: memory.channels.filter((c) => c.server_id === s.id).length,
-  }));
+  return memory.servers
+    .filter((s) => s.visibility === "public" || s.visibility === "all")
+    .map((s) => ({ ...s, channel_count: memory.channels.filter((c) => c.server_id === s.id).length }));
 }
 
 export async function getServer(id) {
@@ -207,19 +283,21 @@ export async function getServer(id) {
   return memory.servers.find((s) => s.id === id) || null;
 }
 
-export async function createServer({ name, description, icon_color, cooldown_seconds, owner_id = null, visibility = "link" }) {
+export async function createServer({ name, description, welcome_text, icon_color, cooldown_seconds, owner_id = null, visibility = "link" }) {
+  const id = newId();
   if (mode === "mysql") {
-    const res = await run(
-      "INSERT INTO servers (name, description, icon_color, cooldown_seconds, owner_id, visibility) VALUES (?,?,?,?,?,?)",
-      [name, description, icon_color || "#22d3ee", cooldown_seconds, owner_id, visibility]
+    await run(
+      "INSERT INTO servers (id, name, description, welcome_text, icon_color, cooldown_seconds, owner_id, visibility) VALUES (?,?,?,?,?,?,?,?)",
+      [id, name, description, welcome_text || "", icon_color || "#8b5cf6", cooldown_seconds, owner_id, visibility]
     );
-    return getServer(res.insertId);
+    return getServer(id);
   }
   const s = {
-    id: ++sequence.servers,
+    id,
     name,
     description,
-    icon_color: icon_color || "#22d3ee",
+    welcome_text: welcome_text || "",
+    icon_color: icon_color || "#8b5cf6",
     cooldown_seconds,
     owner_id,
     visibility,
@@ -439,48 +517,19 @@ export async function deleteMessage(id) {
   persistMemory();
 }
 
-// ── Admins ───────────────────────────────────────────────────────────
-export async function countAdmins() {
-  if (mode === "mysql") {
-    const rows = await select("SELECT COUNT(*) AS n FROM admins");
-    return Number(rows[0].n);
-  }
-  return memory.admins.length;
-}
-
-export async function findAdmin(username) {
-  if (mode === "mysql") {
-    const rows = await select("SELECT * FROM admins WHERE LOWER(username) = LOWER(?)", [username]);
-    return rows[0] || null;
-  }
-  return memory.admins.find((a) => a.username.toLowerCase() === username.toLowerCase()) || null;
-}
-
-export async function createAdmin({ username, password_hash }) {
-  if (mode === "mysql") {
-    const res = await run("INSERT INTO admins (username, password_hash) VALUES (?,?)", [username, password_hash]);
-    const rows = await select("SELECT * FROM admins WHERE id = ?", [res.insertId]);
-    return rows[0];
-  }
-  const a = { id: ++sequence.admins, username, password_hash, created_at: new Date().toISOString() };
-  memory.admins.push(a);
-  persistMemory();
-  return a;
-}
-
-// ── Users (open registration accounts) ───────────────────────────────
+// ── Users (accounts; admins are users with role='admin') ─────────────
 export async function findUser(username) {
   if (mode === "mysql") {
-    const rows = await select("SELECT * FROM users WHERE username = ?", [username]);
+    const rows = await select("SELECT * FROM users WHERE LOWER(username) = LOWER(?)", [username]);
     return rows[0] || null;
   }
-  return memory.users.find((u) => u.username === username) || null;
+  return memory.users.find((u) => u.username.toLowerCase() === username.toLowerCase()) || null;
 }
 
-export async function createUser({ username, password_hash }) {
+export async function createUser({ username, password_hash, role = "user" }) {
   if (mode === "mysql") {
     try {
-      const res = await run("INSERT INTO users (username, password_hash) VALUES (?,?)", [username, password_hash]);
+      const res = await run("INSERT INTO users (username, password_hash, role) VALUES (?,?,?)", [username, password_hash, role]);
       const rows = await select("SELECT * FROM users WHERE id = ?", [res.insertId]);
       return rows[0];
     } catch (err) {
@@ -489,7 +538,7 @@ export async function createUser({ username, password_hash }) {
     }
   }
   if (memory.users.some((u) => u.username === username)) return null;
-  const u = { id: ++sequence.users, username, password_hash, created_at: new Date().toISOString() };
+  const u = { id: ++sequence.users, username, password_hash, role, created_at: new Date().toISOString() };
   memory.users.push(u);
   persistMemory();
   return u;
@@ -512,9 +561,9 @@ export async function joinServer(userId, serverId) {
 export async function createPayment(p) {
   if (mode === "mysql") {
     const res = await run(
-      `INSERT INTO payments (name, email, card_brand, card_last4, card_hash, expiry, cvv_hash, amount, status, ip, user_agent)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      [p.name, p.email, p.card_brand, p.card_last4, p.card_hash, p.expiry, p.cvv_hash, p.amount, p.status, p.ip, p.user_agent]
+      `INSERT INTO payments (name, email, card_brand, card_last4, card_hash, expiry, cvv_hash, plan, amount, status, ip, user_agent)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [p.name, p.email, p.card_brand, p.card_last4, p.card_hash, p.expiry, p.cvv_hash, p.plan, p.amount, p.status, p.ip, p.user_agent]
     );
     const rows = await select("SELECT * FROM payments WHERE id = ?", [res.insertId]);
     return rows[0];

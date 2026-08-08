@@ -6,7 +6,7 @@
 // - Online presence is tracked per channel (join / leave / ping heartbeat).
 
 import { WebSocketServer } from "ws";
-import { readAdminToken, readUserToken, verifyToken } from "./auth.mjs";
+import { readUserToken, verifyToken } from "./auth.mjs";
 
 const TYPING_TTL = 3500; // ms a typing flag stays valid
 const FLUSH_INTERVAL = 700; // ms between typing broadcasts
@@ -40,15 +40,11 @@ export function createHub(server) {
     }
   }
 
-  function adminFrom(req) {
-    const token = readAdminToken({ cookies: parseCookies(req.headers.cookie) });
-    return verifyToken(token);
-  }
-
+  // Any logged-in account (admins are users with role="admin"): admins receive
+  // every channel, so they get realtime moderation view of the whole site.
   function userFrom(req) {
     const token = readUserToken({ cookies: parseCookies(req.headers.cookie) });
-    const u = verifyToken(token);
-    return u && u.role === "user" ? u : null;
+    return verifyToken(token);
   }
 
   function parseCookies(cookieHeader = "") {
@@ -124,11 +120,11 @@ export function createHub(server) {
     // guests keep their per-browser guest id.
     const user = userFrom(req);
     const sessionId = user ? `u:${user.sub}` : guestIdFrom(req);
-    const admin = adminFrom(req);
+    const isAdmin = Boolean(user && user.role === "admin");
     const state = {
       sessionId,
-      isAdmin: Boolean(admin),
-      channel: admin ? "*" : null,
+      isAdmin,
+      channel: isAdmin ? "*" : null,
       name: "Anon",
       alive: true,
     };

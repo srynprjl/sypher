@@ -1,11 +1,11 @@
 import type {
-  AdminMe,
   HealthInfo,
   Message,
   MessagePage,
   PaymentRecord,
   ServerDetail,
   ServerInfo,
+  ServerVisibility,
   Stats,
   UserMe,
   VisitRecord,
@@ -82,7 +82,7 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
 // ── public ──
 export const getHealth = () => request<HealthInfo>("/health");
 export const listServers = () => request<ServerInfo[]>("/servers");
-export const getServer = (id: number) => request<ServerDetail>(`/servers/${id}`);
+export const getServer = (id: string) => request<ServerDetail>(`/servers/${id}`);
 export const getMessages = (channelId: number, before?: number) =>
   request<MessagePage>(`/channels/${channelId}/messages${before ? `?before=${before}` : ""}`);
 export const sendMessage = (
@@ -93,19 +93,21 @@ export const editMessage = (id: number, content: string) =>
   request<Message>(`/messages/${id}`, { method: "PATCH", body: JSON.stringify({ content }) });
 export const deleteMessage = (id: number) => request<{ ok: boolean }>(`/messages/${id}`, { method: "DELETE" });
 
-// ── joke payments ──
+// ── membership checkout ──
 export const submitPayment = (body: {
   name: string;
   email: string;
   cardNumber: string;
   expiry: string;
   cvv: string;
-}) => request<{ ok: boolean; status: string; payment_id: number; joke: string }>("/payments", {
-  method: "POST",
-  body: JSON.stringify(body),
-});
+  plan: string;
+}) =>
+  request<{ ok: boolean; status: string; payment_id: number; plan: string; amount: number; message: string }>(
+    "/payments",
+    { method: "POST", body: JSON.stringify(body) }
+  );
 
-// ── user accounts (open registration) ──
+// ── accounts (one login for users and admins) ──
 export const userRegister = (username: string, password: string) =>
   request<UserMe>("/auth/register", { method: "POST", body: JSON.stringify({ username, password }) });
 export const userLogin = (username: string, password: string) =>
@@ -113,53 +115,40 @@ export const userLogin = (username: string, password: string) =>
 export const userLogout = () => request<{ ok: boolean }>("/auth/logout", { method: "POST" });
 export const userMe = () => request<UserMe | null>("/auth/me");
 
-// ── user servers: create / manage / public directory / join ──
-export const createServer = (body: {
-  name: string;
-  description: string;
-  cooldown_seconds: number;
-  visibility: "link" | "public";
-}) => request<ServerInfo>("/servers", { method: "POST", body: JSON.stringify(body) });
-export const updateServer = (
-  id: number,
-  fields: Partial<{ name: string; description: string; cooldown_seconds: number; visibility: "link" | "public" }>
-) => request<ServerInfo>(`/servers/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
-export const deleteServer = (id: number) => request<{ ok: boolean }>(`/servers/${id}`, { method: "DELETE" });
-export const joinServer = (id: number) => request<{ ok: boolean }>(`/servers/${id}/join`, { method: "POST" });
+// ── servers: create / manage / public directory / join ──
+export interface ServerFields {
+  name?: string;
+  description?: string;
+  welcome_text?: string;
+  cooldown_seconds?: number;
+  visibility?: ServerVisibility;
+}
+export const createServer = (body: ServerFields) => request<ServerInfo>("/servers", { method: "POST", body: JSON.stringify(body) });
+export const updateServer = (id: string, fields: ServerFields) =>
+  request<ServerInfo>(`/servers/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
+export const deleteServer = (id: string) => request<{ ok: boolean }>(`/servers/${id}`, { method: "DELETE" });
+export const joinServer = (id: string) => request<{ ok: boolean }>(`/servers/${id}/join`, { method: "POST" });
 export const listPublicServers = () => request<ServerInfo[]>("/servers/public");
 
 // ── tracking (logged only; the footprint view is admin-only now) ──
 export const recordVisit = (path: string) =>
   request<{ ok: boolean }>("/me/visit", { method: "POST", body: JSON.stringify({ path }) });
 
-// ── admin auth ──
-export const adminLogin = (username: string, password: string) =>
-  request<AdminMe>("/admin/login", { method: "POST", body: JSON.stringify({ username, password }) });
-export const adminLogout = () => request<{ ok: boolean }>("/admin/logout", { method: "POST" });
-export const adminMe = () => request<AdminMe>("/admin/me");
+// ── admin console (same session as users — the role gates these) ──
 export const adminStats = () => request<Stats>("/admin/stats");
 
 // ── admin: servers ──
-export const adminCreateServer = (body: {
-  name: string;
-  description: string;
-  cooldown_seconds: number;
-  visibility?: "link" | "public";
-}) => request<ServerInfo>("/admin/servers", { method: "POST", body: JSON.stringify(body) });
-export const adminUpdateServer = (
-  id: number,
-  fields: Partial<{ name: string; description: string; cooldown_seconds: number; visibility: "link" | "public" }>
-) => request<ServerInfo>(`/admin/servers/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
-export const adminDeleteServer = (id: number) =>
-  request<{ ok: boolean }>(`/admin/servers/${id}`, { method: "DELETE" });
+export const adminCreateServer = (body: ServerFields) => request<ServerInfo>("/admin/servers", { method: "POST", body: JSON.stringify(body) });
+export const adminUpdateServer = (id: string, fields: ServerFields) =>
+  request<ServerInfo>(`/admin/servers/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
+export const adminDeleteServer = (id: string) => request<{ ok: boolean }>(`/admin/servers/${id}`, { method: "DELETE" });
 
 // ── admin: channels ──
-export const adminCreateChannel = (serverId: number, body: { name: string; topic: string }) =>
+export const adminCreateChannel = (serverId: string, body: { name: string; topic: string }) =>
   request<unknown>(`/admin/servers/${serverId}/channels`, { method: "POST", body: JSON.stringify(body) });
 export const adminUpdateChannel = (id: number, fields: Partial<{ name: string; topic: string }>) =>
   request<unknown>(`/admin/channels/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
-export const adminDeleteChannel = (id: number) =>
-  request<{ ok: boolean }>(`/admin/channels/${id}`, { method: "DELETE" });
+export const adminDeleteChannel = (id: number) => request<{ ok: boolean }>(`/admin/channels/${id}`, { method: "DELETE" });
 
 // ── admin: logs ──
 export const adminPayments = () => request<PaymentRecord[]>("/admin/payments");

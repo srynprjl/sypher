@@ -1,29 +1,36 @@
 -- Nefonym MySQL schema
--- Auto-applied on boot when MySQL is reachable (see server/db.mjs).
+-- Auto-applied on boot when MySQL is reachable (see server/db.mjs). Older
+-- databases are ALTERed in place by migrateUuidColumns() so existing rows
+-- survive the int -> CHAR(36) id change (old numeric ids stay valid strings).
 -- All tables are InnoDB + utf8mb4 so emoji/latin text both work on cPanel.
 
 CREATE TABLE IF NOT EXISTS servers (
-  id INT AUTO_INCREMENT PRIMARY KEY,
+  id CHAR(36) PRIMARY KEY,
   name VARCHAR(60) NOT NULL,
   description VARCHAR(240) NOT NULL DEFAULT '',
-  icon_color VARCHAR(16) NOT NULL DEFAULT '#22d3ee',
+  -- Shown on the join info screen when someone opens the server.
+  welcome_text VARCHAR(400) NOT NULL DEFAULT '',
+  icon_color VARCHAR(16) NOT NULL DEFAULT '#8b5cf6',
   cooldown_seconds INT NOT NULL DEFAULT 5,
   -- NULL = created by an admin (otherwise it holds the users.id of the creator)
   owner_id INT NULL,
-  -- 'link'  = only reachable via the invite link (default for user-created)
-  -- 'public'= listed in the public directory so anyone can find & join it
+  -- 'link'   = only reachable via the invite link (default for user-created)
+  -- 'public' = listed in the public directory so anyone can find and join it
+  -- 'all'    = admin only: shown in every visitor's sidebar (broadcast)
   visibility VARCHAR(10) NOT NULL DEFAULT 'link',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_servers_owner (owner_id),
   INDEX idx_servers_visibility (visibility)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- User accounts (open registration). A user can create servers and their
+-- User accounts (open registration). Admins are users with role='admin' —
+-- one account system, one login. A user can create servers and their
 -- "servers I messaged" list syncs across devices via user_servers below.
 CREATE TABLE IF NOT EXISTS users (
   id INT AUTO_INCREMENT PRIMARY KEY,
   username VARCHAR(32) NOT NULL UNIQUE,
   password_hash VARCHAR(100) NOT NULL,
+  role ENUM('user','admin') NOT NULL DEFAULT 'user',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -31,7 +38,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS user_servers (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
-  server_id INT NOT NULL,
+  server_id CHAR(36) NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_user_server (user_id, server_id),
   CONSTRAINT fk_us_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -40,7 +47,7 @@ CREATE TABLE IF NOT EXISTS user_servers (
 
 CREATE TABLE IF NOT EXISTS channels (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  server_id INT NOT NULL,
+  server_id CHAR(36) NOT NULL,
   name VARCHAR(60) NOT NULL,
   topic VARCHAR(160) NOT NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -66,15 +73,8 @@ CREATE TABLE IF NOT EXISTS messages (
   CONSTRAINT fk_msg_reply FOREIGN KEY (reply_to) REFERENCES messages(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS admins (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  username VARCHAR(32) NOT NULL UNIQUE,
-  password_hash VARCHAR(100) NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Fake payments logged from the joke checkout. Card data is hashed —
--- never store real card numbers.
+-- Payments logged from the checkout. Card data is hashed — never store real
+-- card numbers. plan/amount describe the purchased membership tier.
 CREATE TABLE IF NOT EXISTS payments (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(80) NOT NULL,
@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS payments (
   card_hash VARCHAR(64) NOT NULL,
   expiry VARCHAR(5) NOT NULL DEFAULT '',
   cvv_hash VARCHAR(64) NOT NULL,
+  plan VARCHAR(20) NOT NULL DEFAULT 'boost',
   amount INT NOT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'received',
   ip VARCHAR(64) NOT NULL DEFAULT '',

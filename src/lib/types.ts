@@ -6,12 +6,13 @@ export interface HealthInfo {
   time: number;
 }
 
-export type ServerVisibility = "link" | "public";
+export type ServerVisibility = "link" | "public" | "all";
 
 export interface ServerInfo {
-  id: number;
+  id: string; // uuid (legacy numeric ids are strings too)
   name: string;
   description: string;
+  welcome_text: string;
   icon_color: string;
   cooldown_seconds: number;
   visibility: ServerVisibility;
@@ -22,11 +23,12 @@ export interface ServerInfo {
 
 export interface ServerDetail extends ServerInfo {
   channels: ChannelInfo[];
+  member_count: number;
 }
 
 export interface ChannelInfo {
   id: number;
-  server_id: number;
+  server_id: string;
   name: string;
   topic: string;
   created_at: string;
@@ -66,6 +68,7 @@ export interface PaymentRecord {
   card_brand: string;
   card_last4: string;
   expiry: string;
+  plan: string;
   amount: number;
   status: string;
   ip: string;
@@ -93,14 +96,12 @@ export interface TrackingInfo {
   visits: VisitRecord[];
 }
 
-export interface AdminMe {
-  username: string;
-}
-
-// A registered user account (open registration).
+// A registered account (open registration). Admins are users with role
+// "admin" — one login for everyone.
 export interface UserMe {
   id: number;
   username: string;
+  role: "user" | "admin";
 }
 
 export interface Stats {
@@ -110,3 +111,9 @@ export interface Stats {
   payments: number;
   users: number;
 }
+
+export const PLANS = [
+  { id: "boost", label: "Boost", price: 499, monthly: true, blurb: "A glowing profile ring, custom accent color, and priority room." },
+  { id: "premium", label: "Premium", price: 999, monthly: true, blurb: "Everything in Boost, plus larger uploads, animated emotes and early access." },
+  { id: "legend", label: "Legend", price: 9999, monthly: false, blurb: "Lifetime membership. A forever badge, custom banner and a founder profile." },
+] as const;

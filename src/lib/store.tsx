@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AdminMe, HealthInfo, UserMe } from "./types";
-import { adminMe, getGuestId, getHealth, userMe } from "./api";
+import type { HealthInfo, UserMe } from "./types";
+import { getGuestId, getHealth, userMe } from "./api";
 
 const NAME_KEY = "nefonym_name";
 
@@ -10,11 +10,9 @@ interface AppState {
   guestId: string;
   name: string;
   setName: (n: string) => void;
-  admin: AdminMe | null;
-  isAdmin: boolean;
-  refreshAdmin: () => void;
   user: UserMe | null;
   isLoggedIn: boolean;
+  isAdmin: boolean;
   refreshUser: () => void;
 }
 
@@ -22,7 +20,6 @@ const Ctx = createContext<AppState | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [health, setHealth] = useState<HealthInfo | null>(null);
-  const [admin, setAdmin] = useState<AdminMe | null>(null);
   const [user, setUser] = useState<UserMe | null>(null);
   const [name, setNameState] = useState<string>(() => {
     try {
@@ -33,6 +30,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
 
   const backendActive = Boolean(health?.ok);
+  const isLoggedIn = Boolean(user);
+  const isAdmin = user?.role === "admin";
 
   useEffect(() => {
     let cancelled = false;
@@ -52,12 +51,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const refreshAdmin = useCallback(() => {
-    adminMe()
-      .then((me) => setAdmin(me && me.username ? me : null))
-      .catch(() => setAdmin(null));
-  }, []);
-
   const refreshUser = useCallback(() => {
     userMe()
       .then((me) => setUser(me && me.username ? me : null))
@@ -65,9 +58,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshAdmin();
     refreshUser();
-  }, [refreshAdmin, refreshUser]);
+  }, [refreshUser]);
 
   const setName = useCallback((n: string) => {
     setNameState(n);
@@ -85,14 +77,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       guestId: getGuestId(),
       name,
       setName,
-      admin,
-      isAdmin: Boolean(admin),
-      refreshAdmin,
       user,
-      isLoggedIn: Boolean(user),
+      isLoggedIn,
+      isAdmin,
       refreshUser,
     }),
-    [health, backendActive, name, setName, admin, refreshAdmin, user, refreshUser]
+    [health, backendActive, name, setName, user, isLoggedIn, isAdmin, refreshUser]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

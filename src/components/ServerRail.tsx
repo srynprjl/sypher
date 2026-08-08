@@ -5,8 +5,8 @@ import { initials } from "../lib/format";
 
 interface Props {
   servers: ServerInfo[];
-  activeServerId: number | null;
-  onSelect: (id: number) => void;
+  activeServerId: string | null;
+  onSelect: (id: string) => void;
   isAdmin: boolean;
   loggedIn?: boolean;
   username?: string;
@@ -22,20 +22,23 @@ function RailButton({
   onClick,
   children,
   to,
-  green,
+  aura,
 }: {
   label: string;
   active?: boolean;
   onClick?: () => void;
   children: React.ReactNode;
   to?: string;
-  green?: boolean;
+  aura?: boolean;
 }) {
+  // Aurora pill: gradient ring + soft glow, distinctive squircle (rounded-2xl)
   const pill = active ? (
-    <span className="absolute -left-[15px] h-10 w-1 rounded-full bg-white" />
+    <span className="absolute -left-3 top-1/2 h-9 w-1.5 -translate-y-1/2 rounded-full bg-gradient-to-b from-accent to-cyanx shadow-glowSm" />
   ) : (
-    <span className="absolute -left-[15px] h-2 w-1 scale-y-0 rounded-full bg-white transition-all group-hover:scale-y-100" />
+    <span className="absolute -left-3 top-1/2 h-2 w-1.5 -translate-y-1/2 scale-y-0 rounded-full bg-gradient-to-b from-accent to-cyanx transition-all duration-200 group-hover:scale-y-100" />
   );
+  const base =
+    "grid h-12 w-12 place-items-center rounded-2xl text-[15px] font-bold text-white transition-all duration-200 group-hover:rounded-2xl group-hover:shadow-glowSm";
   const inner = (
     <>
       {pill}
@@ -48,11 +51,11 @@ function RailButton({
         <Link
           to={to}
           title={label}
-          className={`grid h-12 w-12 place-items-center rounded-full text-[15px] font-bold text-white transition-all duration-150 group-hover:rounded-[16px] ${
+          className={`${base} ${
             active
-              ? "bg-accent shadow-lg shadow-black/30"
-              : green
-                ? "bg-panel2 text-online hover:bg-online"
+              ? "bg-gradient-to-br from-accent to-cyanx shadow-glow"
+              : aura
+                ? "border border-accent/40 bg-panel2 text-accent hover:border-accent hover:bg-accent hover:text-white"
                 : "bg-panel2 hover:bg-accent"
           }`}
         >
@@ -62,18 +65,18 @@ function RailButton({
         <button
           onClick={onClick}
           title={label}
-          className={`grid h-12 w-12 place-items-center rounded-full text-[15px] font-bold text-white transition-all duration-150 group-hover:rounded-[16px] ${
+          className={`${base} ${
             active
-              ? "bg-accent shadow-lg shadow-black/30"
-              : green
-                ? "bg-panel2 text-online hover:bg-online"
+              ? "bg-gradient-to-br from-accent to-cyanx shadow-glow"
+              : aura
+                ? "border border-accent/40 bg-panel2 text-accent hover:border-accent hover:bg-accent hover:text-white"
                 : "bg-panel2 hover:bg-accent"
           }`}
         >
           {inner}
         </button>
       )}
-      <span className="pointer-events-none absolute left-[130%] z-50 whitespace-nowrap rounded-[4px] bg-[#111214] px-3 py-1.5 text-sm font-semibold text-[#dbdee1] opacity-0 shadow-lg transition-opacity group-hover:opacity-100">
+      <span className="pointer-events-none absolute left-[120%] z-50 whitespace-nowrap rounded-xl border border-edge bg-void px-3 py-1.5 text-sm font-semibold text-ink opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100">
         {label}
       </span>
     </div>
@@ -93,19 +96,20 @@ export default function ServerRail({
   onLogout,
 }: Props) {
   return (
-    <nav className="hidden w-[72px] shrink-0 flex-col items-center gap-2 bg-rail py-3 lg:flex">
+    <nav className="hidden w-[76px] shrink-0 flex-col items-center gap-2 bg-rail py-3 lg:flex">
+      {/* brand — animated aurora orb */}
       <RailButton label="Nefonym" to="/" active={true}>
-        <span className="text-lg font-bold">N</span>
+        <span className="grid h-full w-full place-items-center rounded-[inherit] bg-gradient-to-br from-accent to-cyanx">
+          <span className="animate-spinSlow text-lg font-black">N</span>
+        </span>
       </RailButton>
 
-      <div className="my-1 h-8 w-px bg-[#35373c]" />
+      <div className="my-1 h-8 w-px bg-edge" />
 
-      {/* browse the public directory */}
-      <RailButton label="Browse public servers" onClick={onBrowsePublic} green>
+      <RailButton label="Browse public servers" onClick={onBrowsePublic} aura>
         <Compass className="h-6 w-6" />
       </RailButton>
 
-      {/* create your own server (needs an account) */}
       <RailButton
         label={loggedIn ? "Create a server" : "Create a server (needs account)"}
         onClick={() => (loggedIn ? onCreateServer?.() : onOpenAuth?.("register"))}
@@ -113,12 +117,15 @@ export default function ServerRail({
         <Plus className="h-6 w-6" />
       </RailButton>
 
-      <div className="my-1 h-8 w-px bg-[#35373c]" />
+      <div className="my-1 h-8 w-px bg-edge" />
 
       <div className="flex flex-col items-center gap-2 overflow-y-auto px-2">
         {servers.map((s) => (
           <RailButton key={s.id} label={s.name} active={s.id === activeServerId} onClick={() => onSelect(s.id)}>
-            <span className="grid h-full w-full place-items-center overflow-hidden rounded-[inherit]">
+            <span
+              className="grid h-full w-full place-items-center rounded-[inherit] font-bold"
+              style={{ background: `linear-gradient(135deg, ${s.icon_color}, #22d3ee)` }}
+            >
               {initials(s.name).slice(0, 2)}
             </span>
           </RailButton>
@@ -126,8 +133,8 @@ export default function ServerRail({
       </div>
 
       {isAdmin && (
-        <RailButton label="Create a server (admin)" to="/admin" green>
-          <Plus className="h-6 w-6" />
+        <RailButton label="Admin console" to="/admin" aura>
+          <ShieldCheck className="h-6 w-6" />
         </RailButton>
       )}
 
@@ -137,15 +144,12 @@ export default function ServerRail({
           onClick={() => (loggedIn ? onLogout?.() : onOpenAuth?.("login"))}
         >
           {loggedIn ? (
-            <span className="grid h-full w-full place-items-center rounded-[inherit] bg-accent">
+            <span className="grid h-full w-full place-items-center rounded-[inherit] bg-gradient-to-br from-accent to-cyanx">
               <UserRound className="h-5 w-5" />
             </span>
           ) : (
             <LogIn className="h-5 w-5" />
           )}
-        </RailButton>
-        <RailButton label={isAdmin ? "Admin console" : "Admin login"} to="/admin">
-          <ShieldCheck className="h-5 w-5" />
         </RailButton>
       </div>
     </nav>

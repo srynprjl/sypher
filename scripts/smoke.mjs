@@ -1,6 +1,7 @@
 // Nefonym integration smoke test (`npm run smoke`): boots the server on port
-// 3999 with an in-memory store and exercises auth, CRUD, cooldowns, permissions,
-// payments, tracking and realtime WebSocket delivery. Exits non-zero on failure.
+// 3999 with an in-memory store and exercises auth (one account system with
+// roles), CRUD, cooldowns, permissions, payments, tracking and realtime
+// WebSocket delivery. Exits non-zero on failure.
 import { spawn } from "node:child_process";
 import { WebSocket } from "ws";
 
@@ -47,39 +48,22 @@ const waitFor = (needle, ms = 10000) =>
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let adminCookie = "";
-const api = async (path, { method = "GET", body, guest, noAdmin = false } = {}) => {
+// One cookie: nefonym_user. Admins are users with role="admin", so the same
+// cookie is used for admin and user endpoints. Pass auth:false to act as an
+// anonymous guest (the server assigns a fresh guest id via X-Guest-Id).
+let cookie = "";
+const api = async (path, { method = "GET", body, guest, auth = true } = {}) => {
   const res = await fetch(BASE + "/api" + path, {
     method,
     headers: {
       "Content-Type": "application/json",
       ...(guest ? { "X-Guest-Id": guest } : {}),
-      ...(!noAdmin && adminCookie ? { Cookie: adminCookie } : {}),
+      ...(auth && cookie ? { Cookie: cookie } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
   const setCookie = res.headers.get("set-cookie");
-  if (setCookie && setCookie.includes("nefonym_admin")) adminCookie = setCookie.split(";")[0];
-  let json = null;
-  try {
-    json = await res.json();
-  } catch {}
-  return { status: res.status, json };
-};
-
-// User-account calls (open registration) — sends only the user cookie.
-let userCookie = "";
-const uapi = async (path, { method = "GET", body } = {}) => {
-  const res = await fetch(BASE + "/api" + path, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(userCookie ? { Cookie: userCookie } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const setCookie = res.headers.get("set-cookie");
-  if (setCookie && setCookie.includes("nefonym_user")) userCookie = setCookie.split(";")[0];
+  if (setCookie && setCookie.includes("nefonym_user")) cookie = setCookie.split(";")[0];
   let json = null;
   try {
     json = await res.json();
@@ -88,8 +72,8 @@ const uapi = async (path, { method = "GET", body } = {}) => {
 };
 
 const registerUser = async (username, password) => {
-  userCookie = "";
-  const r = await uapi("/auth/register", { method: "POST", body: { username, password } });
+  cookie = "";
+  const r = await api("/auth/register", { method: "POST", body: { username, password } });
   return r;
 };
 
@@ -101,63 +85,83 @@ try {
   ok("health ok", r.status === 200 && r.json.ok === true, r.json.db);
 
   const guest = "test-guest-0001";
-  r = await api("/servers", { guest });
-  ok("servers empty", r.status === 200 && r.json.length === 0);
+  r = await api("/servers", { guest, auth: false });
+  ok("servers empty for guest", r.status === 200 && r.json.length === 0);
 
-  r = await api("/admin/login", { method: "POST", body: { username: "admin", password: "secret123" } });
-  ok("admin login", r.status === 200 && r.json.username === "admin");
-  r = await api("/admin/login", { method: "POST", body: { username: "admin", password: "wrong" } });
+  // ── Admin is a user: same login, role-gated routes ──
+  r = await api("/auth/login", { method: "POST", body: { username: "admin", password: "secret123" } });
+  ok("admin logs in as a user", r.status === 200 && r.json.username === "admin" && r.json.role === "admin");
+  r = await api("/auth/login", { method: "POST", body: { username: "admin", password: "wrong" } });
   ok("admin login rejected", r.status === 401);
+  r = await api("/auth/me");
+  ok("me reports admin role", r.status === 200 && r.json.role === "admin");
 
   r = await api("/admin/servers", { method: "POST", body: { name: "Lounge", description: "cool", cooldown_seconds: 1 } });
-  ok("create server", r.status === 201 && r.json.cooldown_seconds === 1, r.json.name);
+  ok("admin creates server (public default)", r.status === 201 && r.json.cooldown_seconds === 1 && r.json.visibility === "public", r.json.name);
   const serverId = r.json.id;
+  ok("server id is a uuid", typeof serverId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(serverId), serverId);
+
   r = await api(`/admin/servers/${serverId}/channels`, { method: "POST", body: { name: "general", topic: "hello" } });
   ok("create channel", r.status === 201, r.json.name);
   const channelId = r.json.id;
 
+  // Admin can broadcast a server to EVERY visitor's sidebar (visibility 'all').
+  r = await api("/admin/servers", {
+    method: "POST",
+    body: { name: "Town Square", description: "for everyone", visibility: "all", welcome_text: "Welcome home." },
+  });
+  ok("admin creates 'all' server", r.status === 201 && r.json.visibility === "all");
+  const allServerId = r.json.id;
+  r = await api(`/servers/${allServerId}`, { auth: false });
+  ok("server detail has welcome + member count", r.status === 200 && r.json.welcome_text === "Welcome home." && typeof r.json.member_count === "number");
+  r = await api("/servers", { guest, auth: false });
+  ok("guest sidebar includes broadcast server", r.status === 200 && r.json.some((s) => s.id === allServerId));
+  r = await api("/servers/public", { auth: false });
+  ok("broadcast server also in directory", r.status === 200 && r.json.some((s) => s.id === allServerId));
+
   r = await api(`/channels/${channelId}/messages`, {
     method: "POST",
     guest,
+    auth: false,
     body: { content: "Hello world from anon", display_name: "" },
   });
   ok("send anon message", r.status === 201 && r.json.display_name === "Anon" && r.json.mine === true, r.json.display_name);
   const msgId = r.json.id;
 
-  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "too fast" } });
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "too fast" } });
   ok("cooldown enforced", r.status === 429, `retryAfter=${r.json.retryAfter}`);
   await sleep(1100);
 
-  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "I am Bob", display_name: "Bob" } });
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "I am Bob", display_name: "Bob" } });
   ok("send named message", r.status === 201 && r.json.display_name === "Bob" && r.json.is_anon === false);
 
-  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "x".repeat(4001), display_name: "" } });
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "x".repeat(4001), display_name: "" } });
   ok("4000 char limit", r.status === 400);
   await sleep(1100);
 
   // Cooldown 0 must mean "no cooldown" (a falsy-0 regression guard).
   r = await api(`/admin/servers/${serverId}`, { method: "PATCH", body: { cooldown_seconds: 0 } });
   ok("set cooldown 0", r.status === 200 && r.json.cooldown_seconds === 0);
-  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "rapid 1", display_name: "" } });
-  const rFast = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "rapid 2", display_name: "" } });
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "rapid 1", display_name: "" } });
+  const rFast = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "rapid 2", display_name: "" } });
   ok("cooldown 0 allows rapid sends", r.status === 201 && rFast.status === 201, `1=${r.status} 2=${rFast.status}`);
 
-  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "replying", display_name: "Bob", reply_to: msgId } });
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "replying", display_name: "Bob", reply_to: msgId } });
   ok("reply created", r.status === 201 && r.json.reply_to === msgId);
 
-  r = await api(`/messages/${msgId}`, { method: "PATCH", guest, body: { content: "edited!" } });
+  r = await api(`/messages/${msgId}`, { method: "PATCH", guest, auth: false, body: { content: "edited!" } });
   ok("edit own message", r.status === 200 && r.json.content === "edited!" && r.json.edited_at);
 
   await sleep(1100);
-  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, body: { content: "other guy", display_name: "Carol" } });
+  r = await api(`/channels/${channelId}/messages`, { method: "POST", guest, auth: false, body: { content: "other guy", display_name: "Carol" } });
   const otherId = r.json.id;
-  r = await api(`/messages/${otherId}`, { method: "DELETE", guest: "test-guest-0002", noAdmin: true });
+  r = await api(`/messages/${otherId}`, { method: "DELETE", guest: "test-guest-0002", auth: false });
   ok("cannot delete others", r.status === 403);
 
   r = await api(`/messages/${otherId}`, { method: "DELETE" });
   ok("admin deletes any message", r.status === 200);
 
-  r = await api(`/channels/${channelId}/messages`, { guest });
+  r = await api(`/channels/${channelId}/messages`, { guest, auth: false });
   ok("messages listed", r.status === 200 && r.json.messages.length >= 2, `count=${r.json.messages.length}`);
   const msgIds = r.json.messages.map((m) => m.id);
   ok(
@@ -168,19 +172,21 @@ try {
 
   r = await api("/payments", {
     method: "POST",
-    body: { name: "Tony Stark", email: "t@stark.com", cardNumber: "4242424242424242", expiry: "12/29", cvv: "123" },
+    auth: false,
+    body: { name: "Tony Stark", email: "t@stark.com", cardNumber: "4242424242424242", expiry: "12/29", cvv: "123", plan: "premium" },
   });
-  ok("joke payment logged", r.status === 201 && r.json.status === "success");
+  ok("payment succeeds (no joke copy)", r.status === 201 && r.json.status === "success" && !r.json.joke && r.json.plan === "Premium");
+  ok("amount from server whitelist", r.json.amount === 999, String(r.json.amount));
   r = await api("/admin/payments");
   ok(
     "admin sees payments",
-    r.status === 200 && r.json.length === 1 && r.json[0].card_last4 === "4242"
+    r.status === 200 && r.json.length === 1 && r.json[0].card_last4 === "4242" && r.json[0].plan === "Premium"
   );
   ok("card stored hashed", !r.json[0].card_hash.includes("4242424242424242"));
 
-  r = await api("/me/visit", { method: "POST", guest, body: { path: "/" } });
+  r = await api("/me/visit", { method: "POST", guest, auth: false, body: { path: "/" } });
   ok("visit logged", r.status === 200);
-  r = await api("/me/tracking", { guest, noAdmin: true });
+  r = await api("/me/tracking", { guest, auth: false });
   ok("tracking hidden from guests", r.status === 401);
   r = await api("/me/tracking", { guest });
   ok("admin can view tracking", r.status === 200 && r.json.session_id === guest && r.json.visits.length >= 1);
@@ -189,71 +195,75 @@ try {
 
   // ── User accounts: register / login / create server / join / public dir ──
   r = await registerUser("alice", "password123");
-  ok("user register", r.status === 201 && r.json.username === "alice");
+  ok("user register", r.status === 201 && r.json.username === "alice" && r.json.role === "user");
   r = await registerUser("alice", "password123");
   ok("duplicate register rejected", r.status === 409);
-  r = await uapi("/auth/login", { method: "POST", body: { username: "alice", password: "wrong" } });
+  r = await api("/auth/login", { method: "POST", body: { username: "alice", password: "wrong" } });
   ok("user login rejected", r.status === 401);
-  r = await uapi("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
-  ok("user login", r.status === 200 && r.json.username === "alice");
-  r = await uapi("/auth/me");
+  r = await api("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
+  ok("user login", r.status === 200 && r.json.username === "alice" && r.json.role === "user");
+  r = await api("/auth/me");
   ok("user me", r.status === 200 && r.json.username === "alice");
 
-  r = await api("/servers", { guest, noAdmin: true });
-  ok("guests get empty server list", r.status === 200 && r.json.length === 0);
-  r = await api("/servers", { method: "POST", guest, body: { name: "no" } });
+  r = await api("/servers", { guest, auth: false });
+  ok("guest sees only broadcast servers", r.status === 200 && !r.json.some((s) => s.id === serverId));
+  r = await api("/servers", { method: "POST", guest, auth: false, body: { name: "no" } });
   ok("guest cannot create server", r.status === 401);
 
-  r = await uapi("/servers", {
+  r = await api("/servers", {
     method: "POST",
-    body: { name: "Alice Hideout", description: "my place", cooldown_seconds: 2 },
+    body: { name: "Alice Hideout", description: "my place", cooldown_seconds: 2, welcome_text: "Secret base." },
   });
   ok("user creates server (link-only)", r.status === 201 && r.json.visibility === "link" && r.json.owner_id !== null, r.json.name);
   const userServerId = r.json.id;
-  const detail = await uapi(`/servers/${userServerId}`);
+  const detail = await api(`/servers/${userServerId}`);
   ok("auto 'general' channel created", detail.status === 200 && detail.json.channels.some((c) => c.name === "general"));
+  ok("welcome text persisted", detail.status === 200 && detail.json.welcome_text === "Secret base.");
   const userChannelId = detail.json.channels[0].id;
 
-  r = await uapi("/servers");
+  r = await api("/servers");
   ok("my servers includes owned", r.status === 200 && r.json.some((s) => s.id === userServerId));
 
   r = await registerUser("bob", "password456");
   ok("bob registers", r.status === 201);
-  r = await uapi(`/servers/${userServerId}`, {
+  r = await api(`/servers/${userServerId}`, {
     method: "PATCH",
     body: { visibility: "public" },
   });
   ok("non-owner cannot modify server", r.status === 403);
+  r = await api(`/servers/${userServerId}`, { method: "PATCH", body: { visibility: "all" } });
+  ok("non-admin cannot broadcast a server", r.status === 403);
 
-  r = await uapi("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
+  r = await api("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
   ok("alice re-login", r.status === 200);
-  r = await uapi(`/servers/${userServerId}`, {
+  r = await api(`/servers/${userServerId}`, {
     method: "PATCH",
     body: { visibility: "public" },
   });
   ok("owner sets server public", r.status === 200 && r.json.visibility === "public");
-  r = await uapi("/servers/public");
+  r = await api("/servers/public", { auth: false });
   ok("public directory lists it", r.status === 200 && r.json.some((s) => s.id === userServerId));
 
   r = await api(`/channels/${userChannelId}/messages`, {
     method: "POST",
     guest,
+    auth: false,
     body: { content: "guests can chat anywhere", display_name: "" },
   });
   ok("guest can message in any server", r.status === 201);
 
-  r = await uapi("/auth/login", { method: "POST", body: { username: "bob", password: "password456" } });
+  r = await api("/auth/login", { method: "POST", body: { username: "bob", password: "password456" } });
   ok("bob re-login", r.status === 200);
-  r = await uapi(`/servers/${userServerId}/join`, { method: "POST" });
+  r = await api(`/servers/${userServerId}/join`, { method: "POST" });
   ok("user joins server", r.status === 200);
-  r = await uapi("/servers");
+  r = await api("/servers");
   ok("joined server synced to my list", r.status === 200 && r.json.some((s) => s.id === userServerId));
 
-  r = await uapi("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
+  r = await api("/auth/login", { method: "POST", body: { username: "alice", password: "password123" } });
   ok("alice logs back in to delete", r.status === 200);
-  r = await uapi(`/servers/${userServerId}`, { method: "DELETE" });
+  r = await api(`/servers/${userServerId}`, { method: "DELETE" });
   ok("owner can delete server", r.status === 200);
-  r = await uapi("/servers/public");
+  r = await api("/servers/public", { auth: false });
   ok("server gone from directory", r.status === 200 && !r.json.some((s) => s.id === userServerId));
 
   await new Promise((res) => {

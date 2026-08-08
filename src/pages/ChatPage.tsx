@@ -13,15 +13,18 @@ import {
   Loader2,
   Lock,
   LogIn,
-  LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Radio,
   RefreshCw,
   Settings,
+  Sparkles,
   Trash2,
+  UserPlus,
   Users,
+  Zap,
 } from "lucide-react";
 import type { Message, ServerDetail, ServerInfo, ServerVisibility } from "../lib/types";
 import {
@@ -48,19 +51,27 @@ import ServerRail from "../components/ServerRail";
 import ChannelSidebar from "../components/ChannelSidebar";
 import MessageItem from "../components/MessageItem";
 import MessageInput from "../components/MessageInput";
-import MemberList from "../components/MemberList";
 import TypingDots from "../components/TypingDots";
 import Modal from "../components/Modal";
+
+const JOINED_KEY = "nefonym_joined";
+const ONBOARD_KEY = "nefonym_onboarded";
+
+const VIS_OPTIONS: { id: ServerVisibility; icon: typeof Globe; label: string; hint: string; adminOnly?: boolean }[] = [
+  { id: "link", icon: Link2, label: "Link only", hint: "Only people with the invite link can find it" },
+  { id: "public", icon: Globe, label: "Public", hint: "Listed in the directory — anyone can join" },
+  { id: "all", icon: Radio, label: "Broadcast", hint: "Shown in every visitor's sidebar (admins only)", adminOnly: true },
+];
 
 export default function ChatPage() {
   const { name, setName, backendActive, isAdmin, user, isLoggedIn, refreshUser } = useApp();
   const wsStatus = useSocketStatus();
   const { id: inviteParam } = useParams();
-  const inviteServerId = inviteParam ? Number(inviteParam) : null;
+  const inviteServerId = inviteParam ? inviteParam : null;
 
   const [servers, setServers] = useState<ServerInfo[]>([]);
   const [serverDetail, setServerDetail] = useState<ServerDetail | null>(null);
-  const [activeServerId, setActiveServerId] = useState<number | null>(null);
+  const [activeServerId, setActiveServerId] = useState<string | null>(null);
   const [activeChannelId, setActiveChannelId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -72,8 +83,6 @@ export default function ChatPage() {
   const [unread, setUnread] = useState<Map<number, number>>(new Map());
   const [typingCount, setTypingCount] = useState(0);
   const [presence, setPresence] = useState<{ names: string[]; count: number }>({ names: [], count: 0 });
-  const [welcomeOpen, setWelcomeOpen] = useState(false);
-  const [draftName, setDraftName] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false); // mobile channel drawer
 
   // ── servers I joined (guests: localStorage · logged-in: synced DB list) ──
@@ -83,6 +92,7 @@ export default function ChatPage() {
   const [createForm, setCreateForm] = useState({
     name: "",
     description: "",
+    welcome_text: "",
     visibility: "link" as ServerVisibility,
     cooldown: "5",
   });
@@ -95,11 +105,21 @@ export default function ChatPage() {
   const [manageForm, setManageForm] = useState({
     name: "",
     description: "",
+    welcome_text: "",
     visibility: "link" as ServerVisibility,
     cooldown: "5",
   });
   const [manageErr, setManageErr] = useState<string | null>(null);
-  const [copiedInvite, setCopiedInvite] = useState<number | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState<string | null>(null);
+
+  // ── join info screen (shown before entering a server you haven't joined) ──
+  const [joinInfo, setJoinInfo] = useState<ServerDetail | null>(null);
+
+  // ── onboarding (first visit) ──
+  const [onboardOpen, setOnboardOpen] = useState(false);
+  const [onboardStep, setOnboardStep] = useState(0);
+  const [draftName, setDraftName] = useState("");
+  const [onboardDone, setOnboardDone] = useState(false);
 
   // desktop: left columns (server rail + channel panel) collapsed?
   const [navOpen, setNavOpen] = useState<boolean>(() => {
@@ -120,19 +140,16 @@ export default function ChatPage() {
       return next;
     });
 
-  // Servers a guest has messaged in / added — localStorage only; logged-in
-  // users sync the same list through the backend instead.
-  const JOINED_KEY = "nefonym_joined";
-  const readJoinedIds = (): number[] => {
+  const readJoinedIds = (): string[] => {
     try {
       const raw = localStorage.getItem(JOINED_KEY);
       const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr.filter((x) => typeof x === "number") : [];
+      return Array.isArray(arr) ? arr.map((x) => String(x)).filter(Boolean) : [];
     } catch {
       return [];
     }
   };
-  const writeJoinedIds = (ids: number[]) => {
+  const writeJoinedIds = (ids: string[]) => {
     try {
       localStorage.setItem(JOINED_KEY, JSON.stringify(ids));
     } catch {
@@ -142,11 +159,11 @@ export default function ChatPage() {
 
   const activeServer = servers.find((s) => s.id === activeServerId) || null;
 
-  // Owner (or admin) can manage this server: rename, visibility, delete.
+  // Owner (or admin) can manage this server: rename, visibility, welcome, delete.
   const canManage =
     isAdmin || Boolean(activeServer && user && activeServer.owner_id === user.id);
 
-  const copyInvite = useCallback(async (id: number) => {
+  const copyInvite = useCallback(async (id: string) => {
     const url = `${window.location.origin}/s/${id}`;
     try {
       await navigator.clipboard.writeText(url);
@@ -163,13 +180,32 @@ export default function ChatPage() {
   const joinedChannel = useRef<number | null>(null);
   const lastSentName = useRef<string | null>(null);
 
-  // first-visit welcome
+  // first-visit onboarding (once per device)
   useEffect(() => {
-    if (!name && !sessionStorage.getItem("nefonym_welcomed")) setWelcomeOpen(true);
-  }, [name]);
+    if (onboardDone || !backendActive || !booted) return;
+    let done = false;
+    try {
+      done = localStorage.getItem(ONBOARD_KEY) === "1";
+    } catch {
+      done = false;
+    }
+    if (!done) {
+      setOnboardOpen(true);
+    }
+  }, [backendActive, booted, onboardDone]);
+
+  const finishOnboarding = useCallback(() => {
+    setOnboardOpen(false);
+    setOnboardDone(true);
+    try {
+      localStorage.setItem(ONBOARD_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   // load the sidebar list: logged-in users get their synced servers from the
-  // backend; guests resolve their localStorage server ids.
+  // backend; guests get broadcast servers + their localStorage list.
   const loadServers = useCallback(async () => {
     try {
       let list: ServerInfo[];
@@ -178,7 +214,10 @@ export default function ChatPage() {
       } else {
         const ids = readJoinedIds();
         const details = await Promise.all(ids.map((id) => getServer(id).catch(() => null)));
-        list = details.filter((d): d is ServerDetail => Boolean(d));
+        const local = details.filter((d): d is ServerDetail => Boolean(d));
+        const broadcast = await listServers().catch(() => []);
+        const seen = new Set(local.map((s) => s.id));
+        list = [...local, ...broadcast.filter((s) => !seen.has(s.id))];
       }
       setServers(list);
       setBootError(null);
@@ -209,7 +248,8 @@ export default function ChatPage() {
     [isLoggedIn]
   );
 
-  // Opening an invite link (/s/:id) opens that server and adds it to the sidebar.
+  // Opening an invite link (/s/:id): show the info screen unless you're
+  // already in, then join on accept. Broadcast ('all') servers open directly.
   useEffect(() => {
     if (!inviteServerId) return;
     let cancelled = false;
@@ -217,6 +257,12 @@ export default function ChatPage() {
       try {
         const det = await getServer(inviteServerId);
         if (cancelled) return;
+        const known = servers.some((s) => s.id === det.id);
+        if (!known && det.visibility !== "all") {
+          setJoinInfo(det);
+          setActiveServerId(det.id);
+          return;
+        }
         setActiveServerId(det.id);
         await joinLocal(det);
         if (det.channels[0]) setActiveChannelId(det.channels[0].id);
@@ -228,7 +274,8 @@ export default function ChatPage() {
     return () => {
       cancelled = true;
     };
-  }, [inviteServerId, joinLocal]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inviteServerId]);
 
   // server detail + default channel
   useEffect(() => {
@@ -278,9 +325,6 @@ export default function ChatPage() {
   }, [activeChannelId]);
 
   // ws join — rejoin whenever the socket (re)opens or the channel changes.
-  // No cleanup fn: the joinedChannel guard only resets when the socket drops,
-  // so StrictMode's double-effect and display-name changes don't re-join (which
-  // used to spam join + presence broadcasts and could look like a reconnect loop).
   const wsOpen = wsStatus === "open";
   useEffect(() => {
     if (!activeChannelId || !wsOpen) return;
@@ -445,6 +489,7 @@ export default function ChatPage() {
         writeJoinedIds([]);
       }
       setAuthOpen(false);
+      finishOnboarding();
       await loadServers();
     } catch (e) {
       setAuthErr((e as Error).message);
@@ -471,16 +516,26 @@ export default function ChatPage() {
   const openFromDirectory = useCallback(
     async (s: ServerInfo) => {
       setActiveServerId(s.id);
-      await joinLocal(s);
+      const known = servers.some((x) => x.id === s.id);
+      if (!known && s.visibility !== "all") {
+        try {
+          const det = await getServer(s.id);
+          setJoinInfo(det);
+        } catch {
+          await joinLocal(s);
+        }
+      } else {
+        await joinLocal(s);
+      }
       setBrowseOpen(false);
       setSidebarOpen(false);
     },
-    [joinLocal]
+    [servers, joinLocal]
   );
 
   const openCreate = useCallback(() => {
     if (!isLoggedIn) return openAuth("register");
-    setCreateForm({ name: "", description: "", visibility: "link", cooldown: "5" });
+    setCreateForm({ name: "", description: "", welcome_text: "", visibility: "link", cooldown: "5" });
     setCreateErr(null);
     setCreateOpen(true);
   }, [isLoggedIn, openAuth]);
@@ -492,6 +547,7 @@ export default function ChatPage() {
       const s = await createServer({
         name,
         description: createForm.description.trim(),
+        welcome_text: createForm.welcome_text.trim(),
         cooldown_seconds: clampCooldown(createForm.cooldown),
         visibility: createForm.visibility,
       });
@@ -510,6 +566,7 @@ export default function ChatPage() {
     setManageForm({
       name: activeServer.name,
       description: activeServer.description,
+      welcome_text: activeServer.welcome_text || "",
       visibility: activeServer.visibility,
       cooldown: String(activeServer.cooldown_seconds),
     });
@@ -525,6 +582,7 @@ export default function ChatPage() {
       await updateServer(activeServer.id, {
         name,
         description: manageForm.description.trim(),
+        welcome_text: manageForm.welcome_text.trim(),
         cooldown_seconds: clampCooldown(manageForm.cooldown),
         visibility: manageForm.visibility,
       });
@@ -549,11 +607,20 @@ export default function ChatPage() {
     }
   };
 
+  const acceptJoin = useCallback(
+    async (det: ServerDetail) => {
+      setJoinInfo(null);
+      await joinLocal(det);
+      setActiveServerId(det.id);
+      if (det.channels[0]) setActiveChannelId(det.channels[0].id);
+      setSidebarOpen(false);
+    },
+    [joinLocal]
+  );
+
   const currentChannel = serverDetail?.channels.find((c) => c.id === activeChannelId) || null;
 
-  // Spinner only while the initial server list is still in flight. A successful
-  // empty response (fresh install: no servers yet) must NOT keep spinning — it
-  // falls through to the "Welcome" empty state below.
+  // Spinner only while the initial server list is still in flight.
   if (!booted && !bootError) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -563,7 +630,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="relative flex h-full min-h-0 bg-aurora">
       {navOpen && (
         <ServerRail
           servers={servers}
@@ -581,7 +648,7 @@ export default function ChatPage() {
 
       {/* mobile drawer backdrop */}
       {sidebarOpen && (
-        <div className="fixed inset-0 z-40 bg-black/60 lg:hidden" onClick={() => setSidebarOpen(false)} />
+        <div className="fixed inset-0 z-40 bg-void/70 backdrop-blur-sm lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
       {/* channel sidebar: static column on desktop (collapsible), slide-over drawer on mobile */}
       {servers.length > 0 && (
@@ -608,6 +675,7 @@ export default function ChatPage() {
             onInvite={() => activeServer && void copyInvite(activeServer.id)}
             inviteCopied={Boolean(activeServer && copiedInvite === activeServer.id)}
             onAuth={openAuth}
+            onLogout={() => void handleLogout()}
             servers={servers}
             activeServerId={activeServerId}
             onSelectServer={(id) => {
@@ -619,19 +687,19 @@ export default function ChatPage() {
       )}
 
       {servers.length === 0 && (
-        <div className="flex flex-1 items-center justify-center p-8">
-          <div className="card max-w-lg p-10 text-center">
-            <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-accent text-2xl font-bold text-white shadow-lg shadow-black/30">
+        <div className="flex flex-1 items-center justify-center p-6">
+          <div className="card animate-fadeUp max-w-lg p-10 text-center">
+            <span className="mx-auto grid h-20 w-20 animate-float place-items-center rounded-3xl bg-gradient-to-br from-accent to-cyanx text-3xl font-black text-white shadow-glow">
               N
             </span>
-            <h1 className="mt-5 text-2xl font-bold tracking-tight text-[#f2f3f5]">
-              Welcome to Nefonym
+            <h1 className="font-display mt-6 text-3xl font-bold tracking-tight text-ink">
+              Your corner of the void
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-dim">
-              No servers in your sidebar yet. Browse the public directory, open an invite link someone
-              shared, or create your own club.
+              No rooms in your sidebar yet. Browse the public directory, open an invite link someone shared, or
+              create your own club.
             </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
               <button
                 onClick={() => void openBrowse()}
                 className="btn-primary inline-flex items-center justify-center gap-2"
@@ -648,9 +716,7 @@ export default function ChatPage() {
               </Link>
             )}
             <p className="mt-4 text-xs text-faint">
-              {bootError
-                ? `⚠ ${bootError}`
-                : "Creating servers needs an account — anyone can register for free."}
+              {bootError ? `⚠ ${bootError}` : "Creating servers needs an account — anyone can register for free."}
             </p>
           </div>
         </div>
@@ -659,19 +725,19 @@ export default function ChatPage() {
       <main className="flex min-w-0 flex-1 flex-col">
         {/* mobile top bar — menu + channel/server name + presence */}
         {servers.length > 0 && (
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[#26282c] px-3 shadow-[0_1px_0_rgba(0,0,0,0.2)] lg:hidden">
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge/70 bg-void/40 px-3 backdrop-blur-sm lg:hidden">
             <button
               onClick={() => setSidebarOpen(true)}
               title="Channels"
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-dim transition-colors hover:bg-panel2 hover:text-ink"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <Hash className="h-5 w-5 shrink-0 text-[#80848e]" />
-            <span className="truncate text-[15px] font-semibold text-[#f2f3f5]">
+            <Hash className="h-5 w-5 shrink-0 text-faint" />
+            <span className="truncate font-display text-[15px] font-semibold text-ink">
               {currentChannel?.name || activeServer?.name || "Nefonym"}
             </span>
-            <span className="ml-auto flex items-center gap-1.5 text-sm text-[#b5bac1]">
+            <span className="ml-auto flex items-center gap-1.5 text-sm text-dim">
               <span
                 title={wsStatus === "open" ? "Connected" : backendActive ? "Connecting…" : "Backend inactive"}
                 className={`h-2 w-2 rounded-full ${!backendActive ? "bg-danger" : wsStatus === "open" ? "bg-online" : "bg-gold"}`}
@@ -681,25 +747,25 @@ export default function ChatPage() {
           </div>
         )}
 
-        {/* channel header — Discord style (desktop) */}
+        {/* channel header — desktop */}
         {servers.length > 0 && (
-          <div className="hidden h-12 shrink-0 items-center gap-2 border-b border-[#26282c] px-4 shadow-[0_1px_0_rgba(0,0,0,0.2)] lg:flex">
+          <div className="hidden h-12 shrink-0 items-center gap-2 border-b border-edge/70 bg-void/30 px-4 backdrop-blur-sm lg:flex">
             <button
               onClick={toggleNav}
               title={navOpen ? "Hide sidebar" : "Show sidebar"}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-[4px] text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-dim transition-colors hover:bg-panel2 hover:text-ink"
             >
               {navOpen ? <PanelLeftClose className="h-5 w-5" /> : <PanelLeftOpen className="h-5 w-5" />}
             </button>
-            <Hash className="h-6 w-6 text-[#80848e]" />
-            <span className="text-[15px] font-semibold text-[#f2f3f5]">{currentChannel?.name || "No channel"}</span>
+            <Hash className="h-6 w-6 text-faint" />
+            <span className="font-display text-[15px] font-semibold text-ink">{currentChannel?.name || "No channel"}</span>
             {currentChannel?.topic && (
               <>
-                <span className="text-[#4e5058]">|</span>
+                <span className="text-faint">|</span>
                 <span className="hidden truncate text-[14px] text-dim md:block">{currentChannel.topic}</span>
               </>
             )}
-            <span className="ml-auto flex items-center gap-1.5 text-sm text-[#b5bac1]">
+            <span className="ml-auto flex items-center gap-1.5 text-sm text-dim">
               <span
                 title={wsStatus === "open" ? "Connected" : backendActive ? "Connecting…" : "Backend inactive"}
                 className={`h-2 w-2 rounded-full ${!backendActive ? "bg-danger" : wsStatus === "open" ? "bg-online" : "bg-gold"}`}
@@ -712,10 +778,10 @@ export default function ChatPage() {
 
         {/* backend inactive banner */}
         {!backendActive && (
-          <div className="flex items-center gap-2 border-b border-[#26282c] bg-danger/15 px-4 py-2 text-xs font-semibold text-[#f2f3f5]">
+          <div className="flex items-center gap-2 border-b border-edge/70 bg-danger/10 px-4 py-2 text-xs font-semibold text-ink">
             <AlertTriangle className="h-4 w-4 text-danger" />
             Backend inactive — you’re viewing an offline shell. Reconnecting automatically…
-            <button onClick={() => void loadServers()} className="ml-auto inline-flex items-center gap-1 rounded-[4px] bg-danger px-2 py-1 text-white hover:bg-[#a12829]">
+            <button onClick={() => void loadServers()} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-danger px-2 py-1 text-white hover:bg-[#e11d48]">
               <RefreshCw className="h-3 w-3" /> Retry
             </button>
           </div>
@@ -726,7 +792,7 @@ export default function ChatPage() {
           {bootError && !servers.length ? (
             <div className="grid h-full place-items-center p-8">
               <div className="card max-w-sm p-8 text-center">
-                <AlertTriangle className="mx-auto h-8 w-8 text-amber-400" />
+                <AlertTriangle className="mx-auto h-8 w-8 text-gold" />
                 <p className="mt-3 text-sm font-semibold">{bootError}</p>
                 <button onClick={() => void loadServers()} className="btn-primary mt-4">
                   <RefreshCw className="h-4 w-4" /> Try again
@@ -740,7 +806,7 @@ export default function ChatPage() {
               <button
                 onClick={() => void loadOlder()}
                 disabled={loadingOlder}
-                className="rounded-[4px] px-3 py-1 text-sm text-dim transition-colors hover:text-[#dbdee1]"
+                className="rounded-xl px-3 py-1 text-sm text-dim transition-colors hover:text-ink"
               >
                 {loadingOlder ? "Loading…" : "Load earlier messages"}
               </button>
@@ -777,7 +843,7 @@ export default function ChatPage() {
 
           {!messages.length && currentChannel && (
             <div className="px-6 py-10 text-sm text-faint">
-              <p className="text-lg font-semibold text-[#f2f3f5]"># {currentChannel.name}</p>
+              <p className="font-display text-lg font-semibold text-ink"># {currentChannel.name}</p>
               <p className="mt-1">Nothing here yet — say the first word. 🔇</p>
             </div>
           )}
@@ -798,87 +864,245 @@ export default function ChatPage() {
         </div>
       </main>
 
-      <MemberList names={presence.names} count={presence.count} />
-
       {/* jump to bottom */}
       {!stickRef.current && messages.length > 0 && (
         <button
           onClick={jumpToBottom}
-          className="absolute bottom-24 right-8 z-30 grid h-9 w-9 place-items-center rounded-full border border-[#26282c] bg-panel text-[#dbdee1] shadow-xl transition hover:bg-panel2"
+          className="absolute bottom-24 right-8 z-30 grid h-9 w-9 place-items-center rounded-2xl border border-edge bg-panel text-ink shadow-xl transition hover:bg-panel2"
           title="Jump to latest"
         >
           <ArrowDown className="h-5 w-5" />
         </button>
       )}
 
-      {/* welcome modal */}
-      <Modal open={welcomeOpen} onClose={() => setWelcomeOpen(false)} title="Welcome to the club">
-        <p className="mb-4 text-sm text-dim">
-          Nefonym is an anonymous hangout. Pick a display name people see — or stay{" "}
-          <span className="font-semibold italic text-dim">Anon</span>. No account, no email, no strings.
-        </p>
-        <input
-          autoFocus
-          value={draftName}
-          maxLength={32}
-          onChange={(e) => setDraftName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              if (draftName.trim()) setName(draftName.trim().slice(0, 32));
-              setWelcomeOpen(false);
-              sessionStorage.setItem("nefonym_welcomed", "1");
-            }
-          }}
-          placeholder="Your display name (optional)"
-          className="input"
-        />
-        <div className="mt-4 flex gap-2">
-          <button
-            onClick={() => {
-              if (draftName.trim()) setName(draftName.trim().slice(0, 32));
-              setWelcomeOpen(false);
-              sessionStorage.setItem("nefonym_welcomed", "1");
-            }}
-            className="btn-primary flex-1"
-          >
-            Enter the club
-          </button>
-          <button
-            onClick={() => {
-              setName("");
-              setWelcomeOpen(false);
-              sessionStorage.setItem("nefonym_welcomed", "1");
-            }}
-            className="btn-ghost"
-          >
-            Stay Anon
-          </button>
+      {/* ── join info screen ── */}
+      {joinInfo && (
+        <div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-void/85 p-4 backdrop-blur-lg">
+          <div className="card w-full max-w-md animate-fadeUp overflow-hidden">
+            <div
+              className="relative h-36 w-full"
+              style={{ background: `linear-gradient(135deg, ${joinInfo.icon_color}, #22d3ee)` }}
+            >
+              <div className="absolute inset-0 bg-black/25" />
+              <div className="absolute left-6 top-16 flex items-end gap-3">
+                <span className="grid h-16 w-16 place-items-center rounded-2xl border border-white/20 bg-void/70 text-lg font-black text-white backdrop-blur">
+                  {joinInfo.name.slice(0, 2).toUpperCase()}
+                </span>
+                <div className="pb-1">
+                  <h1 className="font-display text-2xl font-bold text-white drop-shadow">{joinInfo.name}</h1>
+                  <span className="chip border-white/20 bg-white/15 text-white">
+                    {joinInfo.visibility === "public" ? (
+                      <>
+                        <Eye className="h-3 w-3" /> Public server
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="h-3 w-3" /> Invite only
+                      </>
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="space-y-4 p-6">
+              <div className="flex flex-wrap gap-2">
+                <span className="pill">
+                  <Users className="h-3 w-3 text-online" /> {joinInfo.member_count} member{joinInfo.member_count === 1 ? "" : "s"}
+                </span>
+                <span className="pill">
+                  <Hash className="h-3 w-3 text-accent" /> {joinInfo.channel_count} channel{joinInfo.channel_count === 1 ? "" : "s"}
+                </span>
+                <span className="pill">
+                  <Zap className="h-3 w-3 text-gold" /> {joinInfo.cooldown_seconds}s cooldown
+                </span>
+              </div>
+              {(joinInfo.description || joinInfo.welcome_text) && (
+                <div className="rounded-2xl border border-edge/70 bg-inputbg p-4">
+                  {joinInfo.description && <p className="text-sm text-ink/90">{joinInfo.description}</p>}
+                  {joinInfo.welcome_text && (
+                    <p className={`text-sm leading-relaxed text-dim ${joinInfo.description ? "mt-2" : ""}`}>
+                      {joinInfo.welcome_text}
+                    </p>
+                  )}
+                </div>
+              )}
+              <p className="text-xs text-faint">
+                Joining adds it to your sidebar — you can hop back in any time. Guests are anonymous by default.
+              </p>
+              <div className="flex gap-2">
+                <button onClick={() => void acceptJoin(joinInfo)} className="btn-primary flex-1">
+                  <UserPlus className="h-4 w-4" /> Join server
+                </button>
+                <button
+                  onClick={() => {
+                    setJoinInfo(null);
+                    setActiveServerId(null);
+                  }}
+                  className="btn-ghost"
+                >
+                  Back
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── onboarding ── */}
+      <Modal open={onboardOpen} onClose={finishOnboarding} title="">
+        <div key={onboardStep} className="animate-fadeUp">
+          {onboardStep === 0 && (
+            <div className="text-center">
+              <span className="mx-auto grid h-20 w-20 animate-float place-items-center rounded-3xl bg-gradient-to-br from-accent to-cyanx text-3xl font-black text-white shadow-glow">
+                N
+              </span>
+              <h1 className="font-display mt-5 text-3xl font-bold tracking-tight text-ink">
+                Your corner of the void
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed text-dim">
+                Nefonym is real-time chat, anonymous by default. No email, no phone number — just a name (or none)
+                and somewhere to talk.
+              </p>
+              <button onClick={() => setOnboardStep(1)} className="btn-primary mt-6 w-full">
+                Get started
+              </button>
+              <button onClick={finishOnboarding} className="mt-2 text-xs text-faint hover:text-dim">
+                Skip for now
+              </button>
+            </div>
+          )}
+
+          {onboardStep === 1 && (
+            <div>
+              <h2 className="font-display text-xl font-bold text-ink">What should we call you?</h2>
+              <p className="mt-1 text-xs text-dim">
+                This is your display name in chat. You can change it anytime — or stay anonymous forever.
+              </p>
+              <input
+                autoFocus
+                value={draftName}
+                maxLength={32}
+                onChange={(e) => setDraftName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && setOnboardStep(2)}
+                placeholder="Your display name (optional)"
+                className="input mt-4"
+              />
+              <div className="mt-4 flex gap-2">
+                <button
+                  onClick={() => {
+                    if (draftName.trim()) setName(draftName.trim().slice(0, 32));
+                    setOnboardStep(2);
+                  }}
+                  className="btn-primary flex-1"
+                >
+                  Continue
+                </button>
+                <button
+                  onClick={() => {
+                    setName("");
+                    setOnboardStep(2);
+                  }}
+                  className="btn-ghost"
+                >
+                  Stay Anon
+                </button>
+              </div>
+            </div>
+          )}
+
+          {onboardStep === 2 && (
+            <div>
+              <h2 className="font-display text-xl font-bold text-ink">What Nefonym can do</h2>
+              <div className="mt-4 space-y-2.5">
+                <div className="flex items-start gap-3 rounded-2xl border border-edge/70 bg-inputbg p-3.5">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
+                    <Plus className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">Create rooms</p>
+                    <p className="text-xs text-dim">Free accounts can create servers, share invite links and pick who can find them.</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 rounded-2xl border border-edge/70 bg-inputbg p-3.5">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-cyanx/15 text-cyanx">
+                    <Compass className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">Find your people</p>
+                    <p className="text-xs text-dim">Browse the public directory and jump into any open room — no account needed.</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-3 rounded-2xl border border-edge/70 bg-inputbg p-3.5">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-online/15 text-online">
+                    <Sparkles className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-ink">Syncs everywhere</p>
+                    <p className="text-xs text-dim">Logged in? Your rooms follow you across every device.</p>
+                  </div>
+                </div>
+              </div>
+              <button onClick={() => setOnboardStep(3)} className="btn-primary mt-5 w-full">
+                Almost there
+              </button>
+            </div>
+          )}
+
+          {onboardStep === 3 && (
+            <div className="text-center">
+              <span className="mx-auto grid h-16 w-16 place-items-center rounded-3xl bg-gradient-to-br from-online to-cyanx text-white shadow-glowSm">
+                <Check className="h-8 w-8" />
+              </span>
+              <h2 className="font-display mt-4 text-xl font-bold text-ink">You're ready</h2>
+              <p className="mt-1 text-sm text-dim">Jump in — the void is waiting.</p>
+              <div className="mt-5 space-y-2">
+                <button
+                  onClick={() => {
+                    finishOnboarding();
+                    void openBrowse();
+                  }}
+                  className="btn-primary w-full"
+                >
+                  <Compass className="h-4 w-4" /> Browse public servers
+                </button>
+                <button
+                  onClick={() => {
+                    finishOnboarding();
+                    openAuth("register");
+                  }}
+                  className="btn-ghost w-full"
+                >
+                  <LogIn className="h-4 w-4" /> Create an account
+                </button>
+                <button onClick={finishOnboarding} className="w-full text-xs text-faint hover:text-dim">
+                  Enter without an account
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
 
-      {/* public directory */}
-      <Modal open={browseOpen} onClose={() => setBrowseOpen(false)} title="Public servers">
-        <p className="mb-3 text-sm text-dim">
-          Anyone can join these — no account needed. Open one or add it to your sidebar.
-        </p>
-        <div className="max-h-[50vh] space-y-2 overflow-y-auto pr-1">
+      {/* ── public directory ── */}
+      <Modal open={browseOpen} onClose={() => setBrowseOpen(false)} title="Public rooms" subtitle="Anyone can join these — no account needed.">
+        <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
           {publicServers.length === 0 && (
             <p className="py-6 text-center text-sm text-faint">
-              No public servers yet. Be the first — create one and flip it to public!
+              No public rooms yet. Be the first — create one and flip it to public!
             </p>
           )}
           {publicServers.map((s) => {
             const joined = servers.some((x) => x.id === s.id);
             return (
-              <div key={s.id} className="flex items-center gap-3 rounded-lg bg-panel2/60 p-3">
+              <div key={s.id} className="flex items-center gap-3 rounded-2xl border border-edge/60 bg-inputbg p-3 transition-colors hover:border-accent/40">
                 <span
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-bold text-white"
-                  style={{ background: `linear-gradient(135deg, ${s.icon_color}, #2dd4bf)` }}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-sm font-bold text-white"
+                  style={{ background: `linear-gradient(135deg, ${s.icon_color}, #22d3ee)` }}
                 >
                   {s.name.slice(0, 2).toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{s.name}</p>
+                  <p className="truncate text-sm font-semibold text-ink">{s.name}</p>
                   <p className="truncate text-xs text-dim">
                     {s.description || `${s.channel_count} channel${s.channel_count === 1 ? "" : "s"}`}
                   </p>
@@ -895,13 +1119,17 @@ export default function ChatPage() {
         </div>
       </Modal>
 
-      {/* account auth */}
-      <Modal open={authOpen} onClose={() => setAuthOpen(false)} title={authMode === "register" ? "Create an account" : "Log in"}>
-        <p className="mb-4 text-sm text-dim">
-          {authMode === "register"
-            ? "Accounts are free. Logged-in users can create servers, make them public or link-only, and their server list syncs across every device."
-            : "Welcome back — your servers are waiting."}
-        </p>
+      {/* ── account auth ── */}
+      <Modal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        title={authMode === "register" ? "Create an account" : "Log in"}
+        subtitle={
+          authMode === "register"
+            ? "Free forever. Create servers, make them public or invite-only, and sync your rooms everywhere."
+            : "Welcome back — your rooms are waiting."
+        }
+      >
         <div className="space-y-3">
           <input
             className="input"
@@ -921,7 +1149,7 @@ export default function ChatPage() {
             onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
             onKeyDown={(e) => e.key === "Enter" && void submitAuth()}
           />
-          {authErr && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300">{authErr}</p>}
+          {authErr && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{authErr}</p>}
           <button onClick={() => void submitAuth()} className="btn-primary w-full">
             {authMode === "register" ? "Sign up" : "Log in"}
           </button>
@@ -937,8 +1165,8 @@ export default function ChatPage() {
         </div>
       </Modal>
 
-      {/* create server */}
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create a server">
+      {/* ── create server ── */}
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create a server" subtitle="A #general channel is added automatically.">
         <div className="space-y-3">
           <input
             className="input"
@@ -955,6 +1183,14 @@ export default function ChatPage() {
             value={createForm.description}
             onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
           />
+          <textarea
+            className="input resize-none"
+            placeholder="Welcome message — shown to people joining (optional)"
+            maxLength={400}
+            rows={2}
+            value={createForm.welcome_text}
+            onChange={(e) => setCreateForm({ ...createForm, welcome_text: e.target.value })}
+          />
           <div className="flex items-center gap-2">
             <span className="label">Cooldown (s):</span>
             <input
@@ -968,41 +1204,45 @@ export default function ChatPage() {
           </div>
           <div className="space-y-1.5">
             <span className="label">Who can find it?</span>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setCreateForm({ ...createForm, visibility: "link" })}
-                className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition ${
-                  createForm.visibility === "link"
-                    ? "border-accent bg-accent/15 text-[#f2f3f5]"
-                    : "border-edge text-dim hover:bg-panel2"
-                }`}
-              >
-                <Link2 className="h-4 w-4 shrink-0" /> Link only — people with the invite link can join
-              </button>
-              <button
-                onClick={() => setCreateForm({ ...createForm, visibility: "public" })}
-                className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition ${
-                  createForm.visibility === "public"
-                    ? "border-accent bg-accent/15 text-[#f2f3f5]"
-                    : "border-edge text-dim hover:bg-panel2"
-                }`}
-              >
-                <Globe className="h-4 w-4 shrink-0" /> Public — listed in the directory for everyone
-              </button>
+            <div className="flex flex-col gap-2">
+              {VIS_OPTIONS.filter((o) => !o.adminOnly || isAdmin).map((o) => {
+                const Icon = o.icon;
+                const active = createForm.visibility === o.id;
+                return (
+                  <button
+                    key={o.id}
+                    onClick={() => setCreateForm({ ...createForm, visibility: o.id })}
+                    className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition ${
+                      active
+                        ? "border-accent/70 bg-accent/15 text-ink shadow-glowSm"
+                        : "border-edge text-dim hover:bg-panel2"
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent" : "text-faint"}`} />
+                    <span>
+                      {o.label}
+                      <span className="block font-normal text-faint">{o.hint}</span>
+                    </span>
+                    {active && <Check className="ml-auto h-4 w-4 text-accent" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
-          {createErr && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300">{createErr}</p>}
+          {createErr && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{createErr}</p>}
           <button onClick={() => void submitCreate()} className="btn-primary w-full">
             Create server
           </button>
-          <p className="text-xs text-faint">
-            A “general” channel is created automatically so your invite link works right away.
-          </p>
         </div>
       </Modal>
 
-      {/* manage server (owner / admin) */}
-      <Modal open={manageOpen} onClose={() => setManageOpen(false)} title={activeServer ? `Manage ${activeServer.name}` : "Manage server"}>
+      {/* ── manage server (owner / admin) ── */}
+      <Modal
+        open={manageOpen}
+        onClose={() => setManageOpen(false)}
+        title={activeServer ? `Manage ${activeServer.name}` : "Manage server"}
+        subtitle="Settings apply to everyone in the room."
+      >
         <div className="space-y-3">
           <input
             className="input"
@@ -1018,6 +1258,14 @@ export default function ChatPage() {
             value={manageForm.description}
             onChange={(e) => setManageForm({ ...manageForm, description: e.target.value })}
           />
+          <textarea
+            className="input resize-none"
+            placeholder="Welcome message shown on the join screen"
+            maxLength={400}
+            rows={2}
+            value={manageForm.welcome_text}
+            onChange={(e) => setManageForm({ ...manageForm, welcome_text: e.target.value })}
+          />
           <div className="flex items-center gap-2">
             <span className="label">Cooldown (s):</span>
             <input
@@ -1031,30 +1279,32 @@ export default function ChatPage() {
           </div>
           <div className="space-y-1.5">
             <span className="label">Visibility</span>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setManageForm({ ...manageForm, visibility: "link" })}
-                className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition ${
-                  manageForm.visibility === "link"
-                    ? "border-accent bg-accent/15 text-[#f2f3f5]"
-                    : "border-edge text-dim hover:bg-panel2"
-                }`}
-              >
-                <Lock className="h-4 w-4 shrink-0" /> Link only
-              </button>
-              <button
-                onClick={() => setManageForm({ ...manageForm, visibility: "public" })}
-                className={`flex flex-1 items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition ${
-                  manageForm.visibility === "public"
-                    ? "border-accent bg-accent/15 text-[#f2f3f5]"
-                    : "border-edge text-dim hover:bg-panel2"
-                }`}
-              >
-                <Eye className="h-4 w-4 shrink-0" /> Public
-              </button>
+            <div className="flex flex-col gap-2">
+              {VIS_OPTIONS.filter((o) => !o.adminOnly || isAdmin).map((o) => {
+                const Icon = o.icon;
+                const active = manageForm.visibility === o.id;
+                return (
+                  <button
+                    key={o.id}
+                    onClick={() => setManageForm({ ...manageForm, visibility: o.id })}
+                    className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition ${
+                      active
+                        ? "border-accent/70 bg-accent/15 text-ink shadow-glowSm"
+                        : "border-edge text-dim hover:bg-panel2"
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? "text-accent" : "text-faint"}`} />
+                    <span>
+                      {o.label}
+                      <span className="block font-normal text-faint">{o.hint}</span>
+                    </span>
+                    {active && <Check className="ml-auto h-4 w-4 text-accent" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
-          {manageErr && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300">{manageErr}</p>}
+          {manageErr && <p className="rounded-xl bg-danger/10 px-3 py-2 text-xs font-semibold text-red-300">{manageErr}</p>}
           <button onClick={() => void submitManage()} className="btn-primary w-full">
             Save changes
           </button>

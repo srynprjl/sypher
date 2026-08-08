@@ -34,7 +34,8 @@ async function boot() {
 }
 
 let { child, out } = await boot();
-let r = await fetch(`${BASE}/api/admin/login`, {
+// Admins are users — the same login endpoint creates the session cookie.
+let r = await fetch(`${BASE}/api/auth/login`, {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ username: "admin", password: "secret123" }),
@@ -47,6 +48,7 @@ r = await fetch(`${BASE}/api/admin/servers`, {
 });
 ok("create server", r.status === 201);
 const sid = (await r.json()).id;
+ok("server id is a uuid", typeof sid === "string" && /^[0-9a-f-]{36}$/.test(sid), sid);
 child.kill("SIGTERM");
 await sleep(700);
 

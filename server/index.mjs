@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
-import { initDb, getMode, countAdmins, findAdmin, createAdmin } from "./db.mjs";
+import { initDb, getMode, findUser, createUser } from "./db.mjs";
 import { hashPassword } from "./auth.mjs";
 import { createRoutes } from "./routes.mjs";
 import { createHub } from "./ws.mjs";
@@ -25,22 +25,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 await initDb();
 
-// Bootstrap admin account from env (only when the admin table is empty).
+// Bootstrap the admin as a user with role="admin" (one account system).
+// The admin logs in through the normal /auth/login flow.
 if (process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD) {
-  const existing = await findAdmin(process.env.ADMIN_USERNAME);
+  const name = String(process.env.ADMIN_USERNAME).trim();
+  const existing = await findUser(name);
   if (!existing) {
-    await createAdmin({
-      username: String(process.env.ADMIN_USERNAME).trim(),
+    await createUser({
+      username: name,
       password_hash: await hashPassword(process.env.ADMIN_PASSWORD),
+      role: "admin",
     });
-    console.log(`[auth] Bootstrap admin "${process.env.ADMIN_USERNAME}" created`);
+    console.log(`[auth] Bootstrap admin user "${name}" created (role: admin)`);
+  } else if (existing.role !== "admin") {
+    console.warn(`[auth] User "${name}" already exists but is not an admin — ADMIN_* vars ignored.`);
   }
 } else {
-  console.warn("[auth] ADMIN_USERNAME / ADMIN_PASSWORD not set — no admin can log in yet.");
-}
-const adminCount = await countAdmins();
-if (adminCount === 0) {
-  console.warn("[auth] No admin accounts exist. Set ADMIN_USERNAME + ADMIN_PASSWORD and restart.");
+  console.warn("[auth] ADMIN_USERNAME / ADMIN_PASSWORD not set — no admin account yet.");
 }
 
 const app = express();

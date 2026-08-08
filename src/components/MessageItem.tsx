@@ -36,14 +36,14 @@ export default function MessageItem({
 
   if (editing) {
     return (
-      <div className="mx-4 my-1 rounded-[4px] bg-panel p-3">
+      <div className="mx-4 my-1 rounded-2xl border border-edge/70 bg-panel p-3">
         <textarea
           value={editText}
           onChange={(e) => onEditText(e.target.value)}
           rows={2}
           maxLength={4000}
           autoFocus
-          className="w-full resize-none rounded-[4px] bg-inputbg p-2.5 text-sm text-ink outline-none focus:shadow-input"
+          className="w-full resize-none rounded-xl bg-inputbg p-2.5 text-sm text-ink outline-none focus:shadow-input"
         />
         <div className="mt-2 flex items-center gap-2">
           <button onClick={onSaveEdit} className="btn-primary !px-3 !py-1.5 text-xs">
@@ -64,12 +64,12 @@ export default function MessageItem({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.12 }}
-      className={`group relative flex gap-4 px-4 py-0.5 hover:bg-[#2e3035] ${isGroupStart ? "mt-[17px]" : ""}`}
+      className={`group relative flex gap-3.5 px-4 py-0.5 hover:bg-white/[0.025] ${isGroupStart ? "mt-[17px]" : ""}`}
     >
       {isGroupStart ? (
         <span
-          className="mt-0.5 grid h-10 w-10 shrink-0 select-none place-items-center rounded-full text-[14px] font-bold text-white"
-          style={{ background: `linear-gradient(135deg, ${nameColor}, hsl(0 0% 45%))` }}
+          className="mt-0.5 grid h-10 w-10 shrink-0 select-none place-items-center rounded-2xl text-[14px] font-bold text-white shadow-lg"
+          style={{ background: `linear-gradient(135deg, ${nameColor}, #1a2336)` }}
         >
           {initials(m.display_name)}
         </span>
@@ -88,7 +88,7 @@ export default function MessageItem({
             </span>
             <span className="text-[11px] text-faint">{discordTime(m.created_at)}</span>
             {m.is_anon && (
-              <span className="rounded bg-[#232428] px-1 text-[9px] font-bold uppercase tracking-wider text-dim">
+              <span className="rounded-md border border-edge bg-void/50 px-1 text-[9px] font-bold uppercase tracking-wider text-dim">
                 anon
               </span>
             )}
@@ -96,9 +96,9 @@ export default function MessageItem({
         )}
 
         {m.reply && (
-          <div className="mt-0.5 flex items-center gap-1.5 pl-2 text-[13px] leading-5">
+          <div className="mt-0.5 flex items-center gap-1.5 border-l-2 border-accent/50 pl-2 text-[13px] leading-5">
             <span
-              className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-[7px] font-bold text-white"
+              className="grid h-4 w-4 shrink-0 place-items-center rounded-md text-[7px] font-bold text-white"
               style={{ background: `linear-gradient(135deg, ${hashColor(m.reply.display_name)}, hsl(0 0% 45%))` }}
             >
               {initials(m.reply.display_name).slice(0, 1)}
@@ -115,18 +115,18 @@ export default function MessageItem({
           </div>
         )}
 
-        <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.375rem] text-[#dbdee1]">
+        <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.375rem] text-ink/95">
           {m.content}
           {m.edited_at && <span className="ml-1.5 text-[10px] text-faint">(edited)</span>}
         </p>
       </div>
 
-      {/* Discord hover action bar */}
-      <div className="absolute -top-4 right-4 flex items-center rounded-[4px] border border-edge bg-base opacity-0 shadow-md transition-opacity group-hover:opacity-100">
+      {/* hover action bar */}
+      <div className="absolute -top-4 right-4 z-10 flex items-center rounded-xl border border-edge bg-void/90 shadow-lg backdrop-blur-sm opacity-0 transition-opacity group-hover:opacity-100">
         <button
           title="Reply"
           onClick={() => onReply(m)}
-          className="rounded-[4px] p-1.5 text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+          className="rounded-xl p-1.5 text-dim transition-colors hover:bg-panel2 hover:text-ink"
         >
           <Reply className="h-4 w-4" />
         </button>
@@ -134,7 +134,7 @@ export default function MessageItem({
           <button
             title="Edit"
             onClick={() => onEdit(m)}
-            className="rounded-[4px] p-1.5 text-[#b5bac1] transition-colors hover:bg-panel2 hover:text-[#dbdee1]"
+            className="rounded-xl p-1.5 text-dim transition-colors hover:bg-panel2 hover:text-ink"
           >
             <Pencil className="h-4 w-4" />
           </button>
@@ -143,7 +143,7 @@ export default function MessageItem({
           <button
             title={m.mine ? "Delete" : "Delete (admin)"}
             onClick={() => onDelete(m)}
-            className="rounded-[4px] p-1.5 text-[#b5bac1] transition-colors hover:bg-danger hover:text-white"
+            className="rounded-xl p-1.5 text-dim transition-colors hover:bg-danger hover:text-white"
           >
             <Trash2 className="h-4 w-4" />
           </button>

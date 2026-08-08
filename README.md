@@ -1,35 +1,42 @@
-# Nefonym — the anonymous club
+# Nefonym — your corner of the void
 
-A realtime chat app with a Discord-inspired UI. Anyone can drop in as a **guest**, pick a name (or stay
-**Anon**), and start talking — no account required. Register a free account and you get more powers:
-**create servers**, make them **public or link-only**, share invite links, and your server list **syncs
-across every device**. The admin still has full control: every server, channel, cooldown, and a paper
-trail of everything the site logs.
+A realtime chat app with a **Nocturne**-themed UI (deep void + aurora accents — deliberately not a
+Discord clone). Anyone can drop in as a **guest**, pick a name (or stay **Anon**), and start talking —
+no account required. Register a free account and you get more powers: **create servers**, make them
+**public, link-only or broadcast**, share invite links, and your server list **syncs across every
+device**. Admins are accounts with the `admin` role — **one login for everything**.
 
-> 💸 Yes, that golden bar at the bottom is a **joke payment page** — “Pay $999 to join the club”. No money
-> is ever charged; the submitted fields are logged (hashed) so the admin can laugh at them later.
+> 👑 The bar at the bottom is **Nefonym+** — a membership checkout (`/pay`). Pick a plan, enter any card
+> details, and get an invoice-style receipt. Card fields are stored only as hashes; nothing is charged.
 
 ---
 
 ## Features
 
 - **Guest chat, zero signup** — send messages instantly as *Anon* or with a display name
-- **User accounts (open registration)** — username + password, free; used to create servers and sync
-  your server list across devices
+- **One account system** — users and admins share the same registration/login; admins are users with
+  the `admin` **role** (bootstrap via `ADMIN_USERNAME` / `ADMIN_PASSWORD`)
 - **Create your own server** — logged-in users create servers with a **link-only** or **public**
-  visibility, share the invite link (`/s/<id>`), rename, change the cooldown, or delete it later
-- **Public directory** — public servers are listed for everyone to browse and join with one click
+  visibility, share the invite link (`/s/<uuid>`), rename, change the cooldown, set a **welcome
+  message**, or delete it later
+- **Three visibility levels** — `link` (invite only), `public` (in the directory), or `all` (**admin
+  only**: shown in every visitor’s sidebar)
+- **Join info screen** — opening a server you haven't joined shows a branded info card (description,
+  welcome message, member count, cooldown) with a **Join** button before you enter
+- **Public directory** — public/broadcast servers are listed for everyone to browse and join with one click
 - **Servers I messaged, remembered** — guests get a sidebar of servers they've joined (saved in
   localStorage); logged-in users get the same list **synced to their account** (any device)
-- **Discord-style layout** — server rail, channel sidebar, chat, member presence panel
+- **UUID server ids** — servers use `CHAR(36)` UUIDs; existing databases are ALTERed automatically on
+  boot (old numeric ids survive as strings)
+- **Onboarding** — first-time visitors get a short welcome flow (name, feature tour, where to go next)
 - **Realtime** — WebSockets push new/edit/deleted messages, **“X people are typing…”** and online counts
 - **Reply & edit** — reply to any message (quoted), edit your own, delete your own
-- **Admin powers** — admin login, create/rename/delete servers & channels, per-server cooldown
-  (default 5s), 4000-char limit, delete *any* message
+- **Admin powers** — role-gated console: create/rename/delete servers & channels (with the `all`
+  visibility option), per-server cooldown (default 5s, `0` = off), 4000-char limit, delete *any* message
 - **Tracking (admin-only)** — every session logs IP, approximate geo-location, browser/device and page
   visits. Only admins view it (admin console → **Footprints**)
-- **Joke payment** — always-visible “Pay $999” ad → fake checkout → fake success. Fields are logged
-  server-side (card/CVV stored only as SHA-256 hashes, last-4 only)
+- **Membership checkout** — multi-plan Nefonym+ upsell with a realistic card form and invoice-style
+  receipt. Fields are logged server-side (card/CVV stored only as SHA-256 hashes, last-4 only)
 - **Graceful degradation** — if the backend is unreachable the frontend still renders with a clear
   “Backend inactive” banner
 
@@ -71,8 +78,8 @@ npm run dev        # Vite on :3000, API+WS on :3001 (proxied)
 | `MYSQL_DATABASE`  | prod     | MySQL database name (cPanel names it like `user_nefonym`).                |
 | `MYSQL_SSL`       | optional | `true` if your host requires TLS.                                         |
 | `DATABASE_URL`    | alt      | Alternative to the five `MYSQL_*` fields: a single `mysql://` URL.         |
-| `JWT_SECRET`      | prod     | Secret for admin & user session tokens. Generate: `openssl rand -hex 48`. |
-| `ADMIN_USERNAME`  | yes*     | Bootstrap admin username (created on first boot if the table is empty).   |
+| `JWT_SECRET`      | prod     | Secret for user session tokens. Generate: `openssl rand -hex 48`.         |
+| `ADMIN_USERNAME`  | yes*     | Bootstrap **admin user** (created on first boot with role `admin`).       |
 | `ADMIN_PASSWORD`  | yes*     | Bootstrap admin password. Make it strong.                                 |
 | `PORT`            | host     | Injected by the host (cPanel / Freebuff). Production binds here.          |
 | `BACKEND_PORT`    | optional | Overrides the backend port (dev uses `PORT + 1` automatically).           |
@@ -158,11 +165,14 @@ cPanel runs Node apps through **“Setup Node.js App”** (Passenger), and MySQL
 ### 4. First login
 
 1. Open your app URL → click **Admin** (or go to `/admin`) and log in with the `ADMIN_USERNAME` /
-   `ADMIN_PASSWORD` you set. Admin-created servers default to **public** so everyone can find them.
-2. Visitors can register an account (bottom-left user icon) and **create their own servers**, choosing
-   **link-only** or **public**, and share the invite link.
-3. The joke ad is always visible; `/pay` is the fake checkout. Footprint data (IPs/locations/visits) is
-   visible only to you, in **Footprints** under the admin console.
+   `ADMIN_PASSWORD` you set — it's the same login as regular accounts, your account just has the
+   `admin` role. Admin-created servers default to **Broadcast** (shown in every visitor's sidebar), and
+   you can switch them to **Public** or **Link only** anytime.
+2. Visitors get a short **onboarding** on their first visit, then can register an account and **create
+   their own servers** (link-only or public) and share the invite link.
+3. The Nefonym+ upsell bar is always visible; `/pay` is the membership checkout (multi-plan, realistic
+   card form, invoice-style receipt). Footprint data (IPs/locations/visits) is visible only to you, in
+   **Footprints** under the admin console.
 
 ### Troubleshooting (cPanel)
 
@@ -325,14 +335,15 @@ The loop is always: **change → push → pull → install → build → restart
 ## Security notes
 
 - SQL is fully parameterized; message content is rendered as text (React escapes HTML).
-- Passwords hashed with bcrypt; admin and user sessions are JWTs in **httpOnly** cookies (12h admin /
-  30d user).
-- Rate limits on login & registration (12/15min), message sending (60/min/IP) and the payment endpoint
-  (5/10min/IP).
-- Per-server send cooldown is enforced server-side, not just in the UI.
+- Passwords hashed with **bcrypt (cost 12)**; sessions are JWTs (30d) carrying the **role** in an
+  **httpOnly** cookie; admin routes are role-gated server-side.
+- Rate limits on registration (10/hour/IP), login (12/15min), message sending (60/min/IP) and the
+  payment endpoint (5/10min/IP).
+- Per-server send cooldown is enforced server-side, not just in the UI (0 = disabled).
 - Edit/delete is ownership-checked server-side — you can only touch your own messages unless you're admin.
-- Server management (rename, visibility, delete) is owner-or-admin only.
-- Card numbers & CVVs from the joke checkout are stored **only as SHA-256 hashes** (last-4 kept for the
-  laugh). This is a joke page; real payments would need a real processor.
+- Server management (rename, visibility, welcome text, delete) is owner-or-admin only; **only admins
+  can broadcast a server to everyone** (`visibility: all`).
+- Card numbers & CVVs from the checkout are stored **only as SHA-256 hashes** (last-4 kept for
+  support). The plan/amount come from a server-side whitelist — the client never sets a price.
 - IPs are logged for abuse prevention; tracking data is visible **only to the admin** (admin console →
   Footprints).

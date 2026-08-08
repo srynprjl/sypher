@@ -15,52 +15,69 @@ body,
 body {
   @apply bg-base text-ink font-sans antialiased;
   touch-action: manipulation; /* no double-tap zoom on buttons (mobile) */
+  background-image: linear-gradient(rgba(139, 92, 246, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(139, 92, 246, 0.035) 1px, transparent 1px);
+  background-size: 44px 44px;
 }
 
-/* Discord-style thin scrollbars */
+::selection {
+  background: rgba(139, 92, 246, 0.45);
+  color: #fff;
+}
+
+/* Slim, low-contrast scrollbars that fit the void */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #1a1b1e transparent;
+  scrollbar-color: #232c44 transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #1a1b1e;
+  background: #232c44;
   border-radius: 8px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #33406b;
 }
 *::-webkit-scrollbar-track {
   background: transparent;
 }
 
 @layer components {
-  /* Discord surface panel */
   .panel {
     @apply bg-panel;
   }
+  /* Glassy card: subtle border + inner highlight + depth shadow */
   .card {
-    @apply rounded-[8px] border border-edge bg-panel;
+    @apply rounded-2xl border border-edge/80 bg-panel/90 shadow-card backdrop-blur-sm;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-[4px] bg-accent px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-acc2 active:translate-y-px disabled:pointer-events-none disabled:opacity-40;
-  }
-  .btn-gold {
-    @apply inline-flex items-center justify-center gap-2 rounded-[4px] bg-gold px-4 py-2.5 text-sm font-semibold text-[#3d2c00] transition-colors hover:bg-[#e3a524] active:translate-y-px disabled:pointer-events-none disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-glowSm transition-all hover:bg-acc2 hover:shadow-glow active:translate-y-px disabled:pointer-events-none disabled:opacity-40;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-[4px] px-3 py-2 text-sm font-medium text-dim transition-colors hover:bg-panel2 hover:text-ink;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-dim transition-colors hover:bg-panel2 hover:text-ink;
   }
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-2 rounded-[4px] bg-danger/90 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-danger;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-danger/90 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-danger;
+  }
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gold px-4 py-2.5 text-sm font-semibold text-[#3a2b00] transition-all hover:brightness-110 active:translate-y-px disabled:pointer-events-none disabled:opacity-40;
   }
   .input {
-    @apply w-full rounded-[4px] border border-transparent bg-inputbg px-3.5 py-2.5 text-sm text-ink placeholder:text-faint outline-none transition focus:border-accent;
+    @apply w-full rounded-xl border border-edge bg-inputbg px-3.5 py-2.5 text-sm text-ink placeholder:text-faint outline-none transition focus:border-accent/70 focus:shadow-input;
   }
   .label {
-    @apply text-xs font-bold uppercase tracking-wide text-dim;
+    @apply text-[11px] font-bold uppercase tracking-[0.14em] text-dim;
   }
   .pill {
-    @apply inline-flex items-center gap-1.5 rounded-[8px] bg-panel2 px-2 py-0.5 text-xs font-medium text-dim;
+    @apply inline-flex items-center gap-1.5 rounded-full bg-panel2 px-2.5 py-0.5 text-xs font-medium text-dim;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full border border-edge bg-panel2/70 px-2 py-0.5 text-[11px] font-semibold text-dim;
+  }
+  .glass {
+    @apply border border-edge/70 bg-panel/85 backdrop-blur-md;
   }
 }
