@@ -313,11 +313,13 @@ export default function ChatPage() {
       chatSocket.on("message:delete", (d: { id: number; channelId: number }) => {
         removeMessageFromCache(d.channelId, d.id);
       }),
+      // The WS hub stringifies channelId; activeChannelId is a number — compare
+      // normalized or these never match (typing + presence stay dead).
       chatSocket.on("typing", (d: { channelId: number; count: number }) => {
-        if (d.channelId === activeChannelId) setTypingCount(d.count);
+        if (String(d.channelId) === String(activeChannelId)) setTypingCount(d.count);
       }),
       chatSocket.on("presence", (d: { channelId: number; names: string[]; count: number }) => {
-        if (d.channelId === activeChannelId) setPresence({ names: d.names, count: d.count });
+        if (String(d.channelId) === String(activeChannelId)) setPresence({ names: d.names, count: d.count });
       }),
       chatSocket.on("servers:changed", () => {
         void queryClient.invalidateQueries({ queryKey: ["servers"] });

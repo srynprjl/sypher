@@ -31,10 +31,18 @@ class VoiceManager {
   private localStream: MediaStream | null = null;
   private channelId: number | null = null;
   private myId: string | null = null; // our session id (guest uuid or u:<userId>)
+  private myName = "";
   private handlers = new Map<string, Set<Handler>>();
   private offs: (() => void)[] = [];
 
   private stun = (import.meta.env.VITE_STUN_URL as string) || "stun:stun.l.google.com:19302";
+
+  // The server relays channelId as a STRING (String(channelId) in ws.mjs) while
+  // VoicePanel passes us a number. A strict !== compare drops EVERY voice event
+  // (members/signal/peer-joined…), so nobody ever connects — normalize both sides.
+  private sameRoom(d: { channelId?: unknown }): boolean {
+    return d.channelId == null || String(d.channelId) === String(this.channelId);
+  }
 
   inRoom(): boolean {
     return this.channelId != null;
@@ -103,9 +111,10 @@ class VoiceManager {
       throw new Error("Microphone access denied");
     }
 
+    this.myName = name; // set before subscribeStatus (it fires immediately)
     this.offs = [
       chatSocket.on("voice:members", (d: any) => {
-        if (d.channelId !== this.channelId) return;
+        if (!this.sameRoom(d)) return;
         for (const m of d.members as VoiceMember[]) {
           if (m.id === this.myId) continue; // that's us
           this.ensurePeer(m.id, m.name);
@@ -115,23 +124,30 @@ class VoiceManager {
       // The server broadcasts the full room on every join/leave — the UI uses
       // this for the member list.
       chatSocket.on("voice:presence", (d: any) => {
-        if (d.channelId !== this.channelId) return;
+        if (!this.sameRoom(d)) return;
         const list = d.members as VoiceMember[];
         for (const m of list) if (m.id !== this.myId && !this.names.has(m.id)) this.names.set(m.id, m.name);
         this.emit("members", list);
       }),
       chatSocket.on("voice:peer-joined", (d: any) => {
-        if (d.channelId !== this.channelId) return;
+        if (!this.sameRoom(d)) return;
         this.names.set(d.id, d.name);
         this.emit("member:joined", { id: d.id, name: d.name });
       }),
       chatSocket.on("voice:peer-left", (d: any) => {
-        if (d.channelId !== this.channelId) return;
+        if (!this.sameRoom(d)) return;
         this.dropPeer(d.id);
       }),
       chatSocket.on("voice:signal", (d: any) => {
-        if (d.channelId !== this.channelId) return;
+        if (!this.sameRoom(d)) return;
         void this.onSignal(d.from, d.data);
+      }),
+      // The WS hub drops voice membership when a socket reconnects; re-register
+      // so the mesh rebuilds itself (the server re-sends voice:members -> offers).
+      chatSocket.subscribeStatus((s) => {
+        if (s === "open" && this.channelId != null) {
+          chatSocket.send("voice:join", { channelId: this.channelId, name: this.myName });
+        }
       }),
     ];
 
@@ -160,13 +176,18 @@ class VoiceManager {
     if (!pc) return;
     try {
       if (data?.type === "offer") {
+        // Glare: if we initiated an offer at the same moment (near-simultaneous
+        // joins), roll our local offer back and answer the incoming one instead.
+        if (pc.signalingState === "have-local-offer") {
+          await pc.setLocalDescription({ type: "rollback" });
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         chatSocket.send("voice:signal", { to: from, data: { type: "answer", sdp: answer } });
       } else if (data?.type === "answer") {
         await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
-      } else if (data?.type === "candidate" && data.candidate) {
+      } else if (data?.type === "candidate" && data.candidate && pc.remoteDescription) {
         await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
       }
     } catch {
@@ -201,6 +222,7 @@ class VoiceManager {
     if (this.channelId != null) chatSocket.send("voice:leave", { channelId: this.channelId });
     this.channelId = null;
     this.myId = null;
+    this.myName = "";
     this.offs.forEach((off) => off());
     this.offs = [];
   }
