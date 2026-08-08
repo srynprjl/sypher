@@ -1,8 +1,8 @@
 // TopBar — the app's floating glass header. Brand, server/channel breadcrumb,
 // presence and the account menu (shadcn DropdownMenu). Replaces the old
 // vertical icon rail: navigation now lives up top, not in a Discord-style rail.
-import { Link } from "react-router-dom";
-import { ChevronRight, Compass, LogIn, LogOut, Menu, Plus, ShieldCheck, UserRound } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronRight, Compass, LogIn, LogOut, Menu, Plus, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { useApp } from "../lib/store";
 import { initials } from "../lib/format";
 import { Avatar, AvatarFallback } from "./ui/avatar";
@@ -60,12 +60,10 @@ export default function TopBar({
       </Button>
 
       {/* brand */}
-      <Link to="/" className="flex shrink-0 items-center gap-2.5" title="Nefonym home">
-        <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-accent to-rosex text-base font-black text-white shadow-glowSm">
-          N
-        </span>
+      <Link to="/" className="flex shrink-0 items-center gap-2.5" title="Sypher home">
+        <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-base font-black text-white">S</span>
         <span className="font-display hidden text-lg font-bold tracking-tight text-ink sm:block">
-          Nefonym<span className="font-brand italic text-accent">+</span>
+          Sypher<span className="font-brand italic text-accent">+</span>
         </span>
       </Link>
 
@@ -73,7 +71,7 @@ export default function TopBar({
 
       {/* breadcrumb */}
       <div className="flex min-w-0 items-center gap-1.5 text-sm">
-        <span className="max-w-[34vw] truncate font-semibold text-ink sm:max-w-[26vw]">{serverName || "Nefonym"}</span>
+        <span className="max-w-[34vw] truncate font-semibold text-ink sm:max-w-[26vw]">{serverName || "Sypher"}</span>
         {channelName && (
           <>
             <ChevronRight className="h-4 w-4 shrink-0 text-faint" />
@@ -153,6 +151,11 @@ export default function TopBar({
             )}
 
             <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link to="/settings">
+                <Settings className="text-faint" /> Settings (theme & fonts)
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={onCreateServer}>
               <Plus className="text-faint" /> Create a server
             </DropdownMenuItem>

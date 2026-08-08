@@ -1,7 +1,48 @@
 import { motion } from "framer-motion";
-import { Pencil, Reply, Trash2 } from "lucide-react";
-import type { Message } from "../lib/types";
+import { Download, FileText, Pencil, Reply, Trash2 } from "lucide-react";
+import type { Attachment, Message } from "../lib/types";
 import { discordTime, hashColor, initials } from "../lib/format";
+import { formatBytes } from "../lib/media";
+
+// Renders a message attachment: image (click to open full size), audio player,
+// video player, or a generic file chip with size + download.
+function AttachmentView({ a }: { a: Attachment }) {
+  if (a.kind === "image") {
+    return (
+      <a href={a.url} target="_blank" rel="noreferrer" className="mt-1.5 block max-w-sm">
+        <img src={a.url} alt={a.name} loading="lazy" className="max-h-72 w-auto rounded-xl border border-edge/60" />
+      </a>
+    );
+  }
+  if (a.kind === "audio") {
+    return (
+      <div className="mt-1.5 max-w-sm rounded-xl border border-edge/60 bg-void/40 p-2">
+        <audio controls src={a.url} className="h-10 w-full" />
+        <p className="mt-1 flex items-center gap-1 text-[11px] text-faint">
+          {a.name} · {formatBytes(a.size)}
+        </p>
+      </div>
+    );
+  }
+  if (a.kind === "video") {
+    return (
+      <video controls src={a.url} className="mt-1.5 max-h-72 rounded-xl border border-edge/60" />
+    );
+  }
+  return (
+    <a
+      href={a.url}
+      target="_blank"
+      rel="noreferrer"
+      className="mt-1.5 inline-flex max-w-xs items-center gap-2 rounded-xl border border-edge/60 bg-void/40 px-3 py-2 text-sm transition hover:border-accent/50"
+    >
+      <FileText className="h-5 w-5 shrink-0 text-accent" />
+      <span className="min-w-0 truncate text-dim">{a.name}</span>
+      <span className="shrink-0 text-[11px] text-faint">{formatBytes(a.size)}</span>
+      <Download className="h-4 w-4 shrink-0 text-faint" />
+    </a>
+  );
+}
 
 interface Props {
   message: Message;
@@ -115,10 +156,13 @@ export default function MessageItem({
           </div>
         )}
 
-        <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.375rem] text-ink/95">
-          {m.content}
-          {m.edited_at && <span className="ml-1.5 text-[10px] text-faint">(edited)</span>}
-        </p>
+        {m.content && (
+          <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.375rem] text-ink/95">
+            {m.content}
+            {m.edited_at && <span className="ml-1.5 text-[10px] text-faint">(edited)</span>}
+          </p>
+        )}
+        {m.attachment && <AttachmentView a={m.attachment} />}
       </div>
 
       {/* hover action bar */}

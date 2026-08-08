@@ -2,7 +2,7 @@
 // rate limiters, per-server cooldowns and payment-plan whitelist.
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
-import { GUEST_COOKIE, readUserToken, verifyToken, guestCookieOpts } from "../auth.mjs";
+import { CSRF_COOKIE, GUEST_COOKIE, readUserToken, verifyToken, guestCookieOpts, csrfCookieOpts } from "../auth.mjs";
 
 export const GUEST_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 export const MAX_MSG = 4000;
@@ -20,6 +20,29 @@ export const PLANS = {
 export function currentUser(req) {
   const token = readUserToken(req);
   return verifyToken(token) || null;
+}
+
+// CSRF guard — state-changing requests from cookie-authed sessions must carry
+// the X-CSRF-Token header matching the token minted into their JWT. Guests have
+// no session cookies, so cross-site requests can't ride on them (custom headers
+// like X-Guest-Id already require a same-origin/CORS-approved fetch anyway).
+export function csrfGuard(req, res, next) {
+  const token = readUserToken(req);
+  const payload = token ? verifyToken(token) : null;
+  if (!payload || ["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+  const header = req.headers["x-csrf-token"];
+  if (typeof header === "string" && header.length > 0 && header === payload.csrf) return next();
+  return res.status(403).json({ error: "Invalid or missing CSRF token — refresh the page and try again" });
+}
+
+// Repair path: if a client somehow lost its readable CSRF cookie (but still
+// holds a valid session), re-issue it from the JWT so double-submit keeps
+// working without forcing a re-login.
+export function ensureCsrfCookie(req, res, next) {
+  const token = readUserToken(req);
+  const payload = token ? verifyToken(token) : null;
+  if (payload && !req.cookies?.[CSRF_COOKIE]) res.cookie(CSRF_COOKIE, payload.csrf, csrfCookieOpts);
+  next();
 }
 
 export function isAdminUser(req) {

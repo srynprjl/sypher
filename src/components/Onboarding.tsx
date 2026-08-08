@@ -22,12 +22,12 @@ export default function Onboarding({ open, onFinish, onApplyName, onBrowse, onAu
       <div key={step} className="animate-fadeUp">
         {step === 0 && (
           <div className="text-center">
-            <span className="mx-auto grid h-20 w-20 animate-float place-items-center rounded-3xl bg-gradient-to-br from-accent to-rosex text-3xl font-black text-white shadow-glow">
-              N
+            <span className="mx-auto grid h-20 w-20 animate-float place-items-center rounded-3xl bg-accent text-3xl font-black text-white">
+              S
             </span>
             <h1 className="font-display mt-5 text-3xl font-bold tracking-tight text-ink">Your corner of the void</h1>
             <p className="mt-2 text-sm leading-relaxed text-dim">
-              Nefonym is real-time chat, anonymous by default. No email, no phone number — just a name (or none) and
+              Sypher is real-time chat, anonymous by default. No email, no phone number — just a name (or none) and
               somewhere to talk.
             </p>
             <button onClick={() => setStep(1)} className="btn-primary mt-6 w-full">
@@ -79,7 +79,7 @@ export default function Onboarding({ open, onFinish, onApplyName, onBrowse, onAu
 
         {step === 2 && (
           <div>
-            <h2 className="font-display text-xl font-bold text-ink">What Nefonym can do</h2>
+            <h2 className="font-display text-xl font-bold text-ink">What Sypher can do</h2>
             <div className="mt-4 space-y-2.5">
               <div className="flex items-start gap-3 rounded-2xl border border-edge/70 bg-inputbg p-3.5">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
@@ -121,7 +121,7 @@ export default function Onboarding({ open, onFinish, onApplyName, onBrowse, onAu
 
         {step === 3 && (
           <div className="text-center">
-            <span className="mx-auto grid h-16 w-16 place-items-center rounded-3xl bg-gradient-to-br from-online to-rosex text-white shadow-glowSm">
+            <span className="mx-auto grid h-16 w-16 place-items-center rounded-3xl bg-online text-white">
               <Check className="h-8 w-8" />
             </span>
             <h2 className="font-display mt-4 text-xl font-bold text-ink">You're ready</h2>

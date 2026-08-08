@@ -69,7 +69,7 @@ app.use((req, res, next) => {
   if (corsOrigins.length && origin && (allowAllOrigins || corsOrigins.includes(origin))) {
     res.setHeader("Access-Control-Allow-Origin", allowAllOrigins ? "*" : origin);
     if (!allowAllOrigins) res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Guest-Id");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Guest-Id, X-CSRF-Token");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     res.setHeader("Vary", "Origin");
   }
@@ -93,7 +93,7 @@ if (fs.existsSync(dist)) {
     res
       .status(200)
       .type("text/plain")
-      .send("Nefonym API is running. Frontend is served by the Vite dev server in development.");
+      .send("Sypher API is running. Frontend is served by the Vite dev server in development.");
   });
 }
 

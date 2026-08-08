@@ -1,13 +1,19 @@
-// ChatPage — orchestration only. State + data loading + ws wiring live here;
-// the modals (auth/create/manage/browse), onboarding, join-info screen, top bar
-// and channel panel are extracted components.
+// ChatPage — orchestration only, on the TanStack data layer.
+//
+// Data flows through TanStack Query: servers/messages/server-detail are queries,
+// every write is a mutation, and WebSocket events write straight into the query
+// cache (appendMessageToCache etc.) so the message list is realtime without any
+// useState duplication. The extracted modals/onboarding/join-info/top-bar/channel
+// panel/voice panel are separate components; this file wires them together.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowDown,
   Compass,
   Hash,
+  Headphones,
   Loader2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -15,25 +21,31 @@ import {
   RefreshCw,
   Users,
 } from "lucide-react";
-import type { Message, ServerDetail, ServerInfo } from "../lib/types";
+import type { Attachment, Message, ServerDetail, ServerInfo } from "../lib/types";
 import type { ServerFields } from "../lib/api";
+import { getMessages, getServer, recordVisit } from "../lib/api";
 import {
-  createServer,
-  deleteMessage,
-  deleteServer,
-  editMessage,
-  getMessages,
-  getServer,
-  joinServer,
-  listPublicServers,
-  listServers,
-  recordVisit,
-  sendMessage,
-  updateServer,
-  userLogin,
-  userLogout,
-  userRegister,
-} from "../lib/api";
+  appendMessageToCache,
+  patchMessageInCache,
+  prependMessagesToCache,
+  readJoinedIds,
+  removeMessageFromCache,
+  writeJoinedIds,
+  useCreateServerMutation,
+  useDeleteMessageMutation,
+  useDeleteServerMutation,
+  useEditMessageMutation,
+  useJoinServerMutation,
+  useLoginMutation,
+  useLogoutMutation,
+  useMessagesQuery,
+  usePublicServersQuery,
+  useRegisterMutation,
+  useSendMessageMutation,
+  useServerDetailQuery,
+  useServersQuery,
+  useUpdateServerMutation,
+} from "../lib/hooks";
 import { chatSocket, useSocketStatus } from "../lib/socket";
 import { useApp } from "../lib/store";
 import TopBar from "../components/TopBar";
@@ -43,38 +55,48 @@ import MessageInput from "../components/MessageInput";
 import TypingDots from "../components/TypingDots";
 import Onboarding from "../components/Onboarding";
 import JoinInfoScreen from "../components/JoinInfoScreen";
+import VoicePanel from "../components/VoicePanel";
 import AuthModal from "../components/modals/AuthModal";
 import CreateServerModal from "../components/modals/CreateServerModal";
 import ManageServerModal from "../components/modals/ManageServerModal";
 import BrowseServersModal from "../components/modals/BrowseServersModal";
 
-const JOINED_KEY = "nefonym_joined";
-const ONBOARD_KEY = "nefonym_onboarded";
+const ONBOARD_KEY = "sypher_onboarded";
 
 export default function ChatPage() {
-  const { name, setName, backendActive, isAdmin, user, isLoggedIn, refreshUser } = useApp();
+  const { name, setName, backendActive, isAdmin, user, isLoggedIn, guestId } = useApp();
   const wsStatus = useSocketStatus();
-  const { id: inviteParam } = useParams();
-  const inviteServerId = inviteParam ? inviteParam : null;
+  const queryClient = useQueryClient();
+  const params = useParams({ strict: false }) as { id?: string };
+  const inviteServerId = params.id ?? null;
 
-  const [servers, setServers] = useState<ServerInfo[]>([]);
-  const [serverDetail, setServerDetail] = useState<ServerDetail | null>(null);
+  // ── TanStack Query data ────────────────────────────────────────────
+  const serversQuery = useServersQuery(isLoggedIn);
+  const servers = serversQuery.data ?? [];
+  const booted = serversQuery.isFetched || serversQuery.isError;
+  const bootError = serversQuery.isError ? "Could not reach the backend." : null;
+
   const [activeServerId, setActiveServerId] = useState<string | null>(null);
   const [activeChannelId, setActiveChannelId] = useState<number | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [hasMore, setHasMore] = useState(false);
+  const serverDetailQuery = useServerDetailQuery(activeServerId);
+  const serverDetail = serverDetailQuery.data ?? null;
+
+  const messagesQuery = useMessagesQuery(activeChannelId);
+  const messages = messagesQuery.data?.messages ?? [];
+  const hasMore = messagesQuery.data?.hasMore ?? false;
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [booted, setBooted] = useState(false); // initial server list settled (loaded or failed)
-  const [bootError, setBootError] = useState<string | null>(null);
+
+  const activeServer = servers.find((s) => s.id === activeServerId) || null;
+
+  // ── local ui state (transient / overlay) ───────────────────────────
   const [replyTo, setReplyTo] = useState<{ id: number; display_name: string; content: string } | null>(null);
   const [editing, setEditing] = useState<{ id: number; content: string } | null>(null);
   const [unread, setUnread] = useState<Map<number, number>>(new Map());
   const [typingCount, setTypingCount] = useState(0);
   const [presence, setPresence] = useState<{ names: string[]; count: number }>({ names: [], count: 0 });
   const [sidebarOpen, setSidebarOpen] = useState(false); // mobile channel drawer
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
-  // ── overlays ──
-  const [publicServers, setPublicServers] = useState<ServerInfo[]>([]);
   const [browseOpen, setBrowseOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -85,10 +107,9 @@ export default function ChatPage() {
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [onboardDone, setOnboardDone] = useState(false);
 
-  // desktop: channel panel collapsed?
   const [navOpen, setNavOpen] = useState<boolean>(() => {
     try {
-      return localStorage.getItem("nefonym_nav_open") !== "0";
+      return localStorage.getItem("sypher_nav_open") !== "0";
     } catch {
       return true;
     }
@@ -97,31 +118,15 @@ export default function ChatPage() {
     setNavOpen((v) => {
       const next = !v;
       try {
-        localStorage.setItem("nefonym_nav_open", next ? "1" : "0");
+        localStorage.setItem("sypher_nav_open", next ? "1" : "0");
       } catch {
         /* ignore */
       }
       return next;
     });
 
-  const readJoinedIds = (): string[] => {
-    try {
-      const raw = localStorage.getItem(JOINED_KEY);
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr.map((x) => String(x)).filter(Boolean) : [];
-    } catch {
-      return [];
-    }
-  };
-  const writeJoinedIds = (ids: string[]) => {
-    try {
-      localStorage.setItem(JOINED_KEY, JSON.stringify(ids));
-    } catch {
-      /* ignore */
-    }
-  };
-
-  const activeServer = servers.find((s) => s.id === activeServerId) || null;
+  const publicServersQuery = usePublicServersQuery();
+  const publicServers = publicServersQuery.data ?? [];
 
   // Owner (or admin) can manage this server: rename, visibility, welcome, delete.
   const canManage = isAdmin || Boolean(activeServer && user && activeServer.owner_id === user.id);
@@ -142,6 +147,11 @@ export default function ChatPage() {
   const lastTypingSent = useRef(0);
   const joinedChannel = useRef<number | null>(null);
   const lastSentName = useRef<string | null>(null);
+
+  // light visit tracking for the admin stats
+  useEffect(() => {
+    void recordVisit("/");
+  }, []);
 
   // first-visit onboarding (once per device)
   useEffect(() => {
@@ -165,49 +175,25 @@ export default function ChatPage() {
     }
   }, []);
 
-  // load the sidebar list: logged-in users get their synced servers from the
-  // backend; guests get broadcast servers + their localStorage list.
-  const loadServers = useCallback(async () => {
-    try {
-      let list: ServerInfo[];
-      if (isLoggedIn) {
-        list = await listServers();
-      } else {
-        const ids = readJoinedIds();
-        const details = await Promise.all(ids.map((id) => getServer(id).catch(() => null)));
-        const local = details.filter((d): d is ServerDetail => Boolean(d));
-        const broadcast = await listServers().catch(() => []);
-        const seen = new Set(local.map((s) => s.id));
-        list = [...local, ...broadcast.filter((s) => !seen.has(s.id))];
-      }
-      setServers(list);
-      setBootError(null);
-      setActiveServerId((cur) => (cur && list.some((s) => s.id === cur) ? cur : list[0]?.id ?? null));
-    } catch {
-      setBootError("Could not reach the backend.");
-    } finally {
-      setBooted(true);
-    }
-  }, [isLoggedIn]);
-
-  useEffect(() => {
-    void loadServers();
-    void recordVisit("/");
-  }, [loadServers]);
-
   // Add a server to your sidebar (guests: localStorage · users: DB join).
+  const joinMutation = useJoinServerMutation();
   const joinLocal = useCallback(
     async (server: ServerInfo) => {
-      if (isLoggedIn) {
-        await joinServer(server.id).catch(() => {});
-      } else {
+      if (isLoggedIn) await joinMutation.mutateAsync(server.id).catch(() => {});
+      else {
         const ids = readJoinedIds();
         if (!ids.includes(server.id)) writeJoinedIds([...ids, server.id]);
       }
-      setServers((prev) => (prev.some((s) => s.id === server.id) ? prev : [...prev, server]));
+      void queryClient.invalidateQueries({ queryKey: ["servers"] });
     },
-    [isLoggedIn]
+    [isLoggedIn, joinMutation, queryClient]
   );
+
+  // Refetch the sidebar whenever the auth state flips (the query fn resolves
+  // "logged-in vs guest" differently, so it must re-run with the new closure).
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: ["servers"] });
+  }, [isLoggedIn, queryClient]);
 
   // Opening an invite link (/s/:id): show the info screen unless you're
   // already in, then join on accept. Broadcast ('all') servers open directly.
@@ -238,51 +224,21 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inviteServerId]);
 
-  // server detail + default channel
+  // Auto-select the default channel when a server detail arrives and the
+  // current channel is missing/stale.
   useEffect(() => {
-    if (!activeServerId) {
-      setServerDetail(null);
-      setActiveChannelId(null);
-      setMessages([]);
-      return;
-    }
-    let cancelled = false;
-    void getServer(activeServerId)
-      .then((d) => {
-        if (cancelled) return;
-        setServerDetail(d);
-        setActiveChannelId((cur) => {
-          const still = d.channels.some((c) => c.id === cur);
-          return still ? cur : d.channels[0]?.id ?? null;
-        });
-      })
-      .catch(() => setBootError("Could not load server."));
-    return () => {
-      cancelled = true;
-    };
-  }, [activeServerId]);
+    if (!serverDetail) return;
+    setActiveChannelId((cur) => {
+      const still = serverDetail.channels.some((c) => c.id === cur);
+      return still ? cur : serverDetail.channels[0]?.id ?? null;
+    });
+  }, [serverDetail]);
 
-  // fetch messages when channel changes
+  // Channel switch: reset transient chat state.
   useEffect(() => {
-    if (!activeChannelId) {
-      setMessages([]);
-      setHasMore(false);
-      return;
-    }
-    let cancelled = false;
-    setMessages([]);
+    stickRef.current = true;
     setTypingCount(0);
-    void getMessages(activeChannelId)
-      .then((page) => {
-        if (cancelled) return;
-        setMessages(page.messages);
-        setHasMore(page.hasMore);
-        stickRef.current = true;
-      })
-      .catch(() => setBootError("Could not load messages."));
-    return () => {
-      cancelled = true;
-    };
+    joinedChannel.current = null;
   }, [activeChannelId]);
 
   // ws join — rejoin whenever the socket (re)opens or the channel changes.
@@ -315,29 +271,22 @@ export default function ChatPage() {
     if (activeChannelId && wsOpen) chatSocket.send("name", { name: n });
   }, [name, activeChannelId, wsOpen]);
 
-  // ws events
+  // ── ws events → query cache + transient state ──────────────────────
   useEffect(() => {
     if (wsStatus !== "open") return;
     const offs = [
       chatSocket.on("message:new", (d: { message: Message }) => {
         const m = d.message;
-        setMessages((prev) => {
-          if (prev.some((x) => x.id === m.id)) return prev;
-          if (m.channel_id === activeChannelId) {
-            stickRef.current = true;
-            return [...prev, m];
-          }
-          return prev;
-        });
+        appendMessageToCache(m.channel_id, m);
         if (m.channel_id !== activeChannelId) {
           setUnread((u) => new Map(u).set(m.channel_id, (u.get(m.channel_id) || 0) + 1));
         }
       }),
       chatSocket.on("message:update", (d: { message: Message }) => {
-        setMessages((prev) => prev.map((m) => (m.id === d.message.id ? d.message : m)));
+        patchMessageInCache(d.message.channel_id, d.message);
       }),
-      chatSocket.on("message:delete", (d: { id: number }) => {
-        setMessages((prev) => prev.filter((m) => m.id !== d.id));
+      chatSocket.on("message:delete", (d: { id: number; channelId: number }) => {
+        removeMessageFromCache(d.channelId, d.id);
       }),
       chatSocket.on("typing", (d: { channelId: number; count: number }) => {
         if (d.channelId === activeChannelId) setTypingCount(d.count);
@@ -346,11 +295,11 @@ export default function ChatPage() {
         if (d.channelId === activeChannelId) setPresence({ names: d.names, count: d.count });
       }),
       chatSocket.on("servers:changed", () => {
-        void loadServers();
+        void queryClient.invalidateQueries({ queryKey: ["servers"] });
       }),
     ];
     return () => offs.forEach((off) => off());
-  }, [wsStatus, activeChannelId, loadServers]);
+  }, [wsStatus, activeChannelId, queryClient]);
 
   // auto scroll
   useEffect(() => {
@@ -369,26 +318,29 @@ export default function ChatPage() {
     setLoadingOlder(true);
     try {
       const page = await getMessages(activeChannelId, messages[0].id);
-      setMessages((prev) => [...page.messages, ...prev]);
-      setHasMore(page.hasMore);
+      prependMessagesToCache(activeChannelId, page);
     } finally {
       setLoadingOlder(false);
     }
   }
 
+  const sendMutation = useSendMessageMutation();
   const handleSend = useCallback(
-    async (content: string, displayName: string) => {
+    async (content: string, displayName: string, attachment?: Attachment | null) => {
       if (!activeChannelId) throw new Error("no channel");
-      await sendMessage(activeChannelId, {
+      const msg = await sendMutation.mutateAsync({
+        channelId: activeChannelId,
         content,
         display_name: displayName,
         reply_to: replyTo?.id ?? null,
+        attachment: attachment ?? null,
       });
+      appendMessageToCache(activeChannelId, msg); // ws echo may beat us — helper dedupes by id
       setReplyTo(null);
       // Messaging in a server adds it to your sidebar (any visitor).
       if (serverDetail && !servers.some((s) => s.id === serverDetail.id)) void joinLocal(serverDetail);
     },
-    [activeChannelId, replyTo, serverDetail, servers, joinLocal]
+    [activeChannelId, replyTo, serverDetail, servers, joinLocal, sendMutation]
   );
 
   const handleTyping = useCallback(() => {
@@ -398,24 +350,26 @@ export default function ChatPage() {
     chatSocket.send("typing", { name: name || "Anon" });
   }, [name]);
 
+  const editMutation = useEditMessageMutation();
   const handleEditSave = useCallback(async () => {
     if (!editing) return;
     const content = editing.content.trim();
     if (!content) return;
     try {
-      const updated = await editMessage(editing.id, content);
-      setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      await editMutation.mutateAsync({ id: editing.id, content });
     } finally {
       setEditing(null);
     }
-  }, [editing]);
+  }, [editing, editMutation]);
 
-  const handleDelete = useCallback((m: Message) => {
-    if (!window.confirm(m.mine ? "Delete this message?" : "Delete this message? (admin power)")) return;
-    void deleteMessage(m.id).then(() => {
-      setMessages((prev) => prev.filter((x) => x.id !== m.id));
-    });
-  }, []);
+  const deleteMsgMutation = useDeleteMessageMutation();
+  const handleDelete = useCallback(
+    (m: Message) => {
+      if (!window.confirm(m.mine ? "Delete this message?" : "Delete this message? (admin power)")) return;
+      void deleteMsgMutation.mutateAsync({ id: m.id, channelId: m.channel_id });
+    },
+    [deleteMsgMutation]
+  );
 
   const jumpToBottom = () => {
     stickRef.current = true;
@@ -423,44 +377,40 @@ export default function ChatPage() {
     if (el) el.scrollTop = el.scrollHeight;
   };
 
-  // ── account + server actions ─────────────────────────────────────────
+  // ── account + server actions ───────────────────────────────────────
   const openAuth = useCallback((mode: "login" | "register") => {
     setAuthMode(mode);
     setAuthOpen(true);
   }, []);
 
+  const loginMutation = useLoginMutation();
+  const registerMutation = useRegisterMutation();
+  const logoutMutation = useLogoutMutation();
+
   const submitAuth = async (username: string, password: string) => {
-    if (authMode === "register") await userRegister(username, password);
-    else await userLogin(username, password);
+    if (authMode === "register") await registerMutation.mutateAsync({ username, password });
+    else await loginMutation.mutateAsync({ username, password });
     setName(username);
-    refreshUser();
     // Guests: migrate servers saved in localStorage into the account so they
     // sync to every device.
     const ids = readJoinedIds();
     if (ids.length > 0) {
-      for (const id of ids) await joinServer(id).catch(() => {});
+      for (const id of ids) await joinMutation.mutateAsync(id).catch(() => {});
       writeJoinedIds([]);
     }
     finishOnboarding();
-    await loadServers();
   };
 
   const handleLogout = async () => {
-    await userLogout().catch(() => {});
+    await logoutMutation.mutateAsync().catch(() => {});
     writeJoinedIds(servers.map((s) => s.id)); // keep them as guest-joined
     setName("");
-    refreshUser();
-    await loadServers();
   };
 
-  const openBrowse = useCallback(async () => {
+  const openBrowse = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["public-servers"] });
     setBrowseOpen(true);
-    try {
-      setPublicServers(await listPublicServers());
-    } catch {
-      setPublicServers([]);
-    }
-  }, []);
+  }, [queryClient]);
 
   const openFromDirectory = useCallback(
     async (s: ServerInfo) => {
@@ -487,9 +437,9 @@ export default function ChatPage() {
     setCreateOpen(true);
   }, [isLoggedIn, openAuth]);
 
+  const createMutation = useCreateServerMutation();
   const submitCreate = async (fields: ServerFields) => {
-    const s = await createServer(fields);
-    await loadServers();
+    const s = await createMutation.mutateAsync(fields);
     setActiveServerId(s.id);
     setSidebarOpen(false);
     void copyInvite(s.id);
@@ -499,19 +449,19 @@ export default function ChatPage() {
     if (activeServer) setManageOpen(true);
   }, [activeServer]);
 
+  const updateMutation = useUpdateServerMutation();
   const submitManage = async (fields: ServerFields) => {
     if (!activeServer) return;
-    await updateServer(activeServer.id, fields);
-    await loadServers();
+    await updateMutation.mutateAsync({ id: activeServer.id, fields });
   };
 
+  const deleteServerMutation = useDeleteServerMutation();
   const handleDeleteServer = async () => {
     if (!activeServer) return;
     if (!window.confirm(`Delete "${activeServer.name}" and all its channels and messages? This cannot be undone.`))
       return;
-    await deleteServer(activeServer.id);
+    await deleteServerMutation.mutateAsync(activeServer.id);
     setActiveServerId(null);
-    await loadServers();
   };
 
   const acceptJoin = useCallback(
@@ -537,7 +487,7 @@ export default function ChatPage() {
   }
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-3 bg-emberglow p-2 sm:p-3">
+    <div className="relative flex h-full min-h-0 flex-col gap-3 bg-base p-2 sm:p-3">
       {/* floating top bar — brand, breadcrumb, presence, account menu */}
       <TopBar
         serverName={activeServer?.name}
@@ -546,7 +496,7 @@ export default function ChatPage() {
         connected={wsStatus === "open"}
         backendActive={backendActive}
         onOpenChannels={() => setSidebarOpen(true)}
-        onBrowsePublic={() => void openBrowse()}
+        onBrowsePublic={openBrowse}
         onCreateServer={openCreate}
         onOpenAuth={openAuth}
         onLogout={() => void handleLogout()}
@@ -599,8 +549,8 @@ export default function ChatPage() {
         {servers.length === 0 && (
           <div className="flex flex-1 items-center justify-center p-4">
             <div className="card animate-fadeUp max-w-lg p-10 text-center">
-              <span className="mx-auto grid h-20 w-20 animate-float place-items-center rounded-3xl bg-gradient-to-br from-accent to-rosex text-3xl font-black text-white shadow-glow">
-                N
+              <span className="mx-auto grid h-20 w-20 animate-float place-items-center rounded-3xl bg-accent text-3xl font-black text-white">
+                S
               </span>
               <h1 className="font-display mt-6 text-3xl font-bold tracking-tight text-ink">Your corner of the void</h1>
               <p className="mt-2 text-sm leading-relaxed text-dim">
@@ -608,10 +558,7 @@ export default function ChatPage() {
                 your own club.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-2">
-                <button
-                  onClick={() => void openBrowse()}
-                  className="btn-primary inline-flex items-center justify-center gap-2"
-                >
+                <button onClick={() => void openBrowse()} className="btn-primary inline-flex items-center justify-center gap-2">
                   <Compass className="h-4 w-4" /> Browse public servers
                 </button>
                 <button onClick={openCreate} className="btn-ghost inline-flex items-center justify-center gap-2">
@@ -651,6 +598,15 @@ export default function ChatPage() {
                 </>
               )}
               <span className="ml-auto flex items-center gap-1.5 text-sm text-dim">
+                <button
+                  onClick={() => setVoiceOpen((v) => !v)}
+                  title={voiceOpen ? "Close voice room" : "Open anonymous voice room"}
+                  className={`grid h-8 w-8 place-items-center rounded-xl transition-colors ${
+                    voiceOpen ? "bg-accent/15 text-accent" : "text-dim hover:bg-panel2 hover:text-ink"
+                  }`}
+                >
+                  <Headphones className="h-5 w-5" />
+                </button>
                 <span
                   title={wsStatus === "open" ? "Connected" : backendActive ? "Connecting…" : "Backend inactive"}
                   className={`h-2 w-2 rounded-full ${
@@ -669,7 +625,7 @@ export default function ChatPage() {
               <AlertTriangle className="h-4 w-4 text-danger" />
               Backend inactive — you’re viewing an offline shell. Reconnecting automatically…
               <button
-                onClick={() => void loadServers()}
+                onClick={() => void queryClient.invalidateQueries({ queryKey: ["servers"] })}
                 className="ml-auto inline-flex items-center gap-1 rounded-lg bg-danger px-2 py-1 text-white hover:bg-[#e11d48]"
               >
                 <RefreshCw className="h-3 w-3" /> Retry
@@ -684,7 +640,10 @@ export default function ChatPage() {
                 <div className="card max-w-sm p-8 text-center">
                   <AlertTriangle className="mx-auto h-8 w-8 text-gold" />
                   <p className="mt-3 text-sm font-semibold">{bootError}</p>
-                  <button onClick={() => void loadServers()} className="btn-primary mt-4">
+                  <button
+                    onClick={() => void queryClient.invalidateQueries({ queryKey: ["servers"] })}
+                    className="btn-primary mt-4"
+                  >
                     <RefreshCw className="h-4 w-4" /> Try again
                   </button>
                 </div>
@@ -744,6 +703,7 @@ export default function ChatPage() {
             {typingCount > 0 && <TypingDots count={typingCount} />}
             <MessageInput
               channelName={currentChannel?.name || ""}
+              channelId={activeChannelId ?? 0}
               cooldown={activeServer?.cooldown_seconds ?? 5}
               replyTo={replyTo}
               onClearReply={() => setReplyTo(null)}
@@ -762,6 +722,17 @@ export default function ChatPage() {
             >
               <ArrowDown className="h-5 w-5" />
             </button>
+          )}
+
+          {/* voice room panel */}
+          {voiceOpen && currentChannel && (
+            <VoicePanel
+              channelId={currentChannel.id}
+              channelName={currentChannel.name}
+              selfName={user?.username || name || "Anon"}
+              selfId={user ? `u:${user.id}` : guestId}
+              onClose={() => setVoiceOpen(false)}
+            />
           )}
         </main>
       </div>
@@ -782,7 +753,7 @@ export default function ChatPage() {
         open={onboardOpen}
         onFinish={finishOnboarding}
         onApplyName={setName}
-        onBrowse={() => void openBrowse()}
+        onBrowse={openBrowse}
         onAuth={() => openAuth("register")}
       />
 

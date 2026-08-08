@@ -1,6 +1,17 @@
 // Messages.
 import { isMysql, memory, persistMemory, run, select, sequence } from "./index.mjs";
 
+// attachment is a JSON blob in MySQL and a plain object in memory mode.
+function parseAttachment(a) {
+  if (!a) return null;
+  try {
+    const v = typeof a === "string" ? JSON.parse(a) : a;
+    return v && typeof v.url === "string" && typeof v.kind === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 function publicMessage(m, identityId) {
   return {
     id: m.id,
@@ -9,6 +20,7 @@ function publicMessage(m, identityId) {
     display_name: m.display_name,
     is_anon: Boolean(m.is_anon),
     content: m.content,
+    attachment: parseAttachment(m.attachment),
     reply_to: m.reply_to,
     created_at: m.created_at,
     edited_at: m.edited_at,
@@ -66,11 +78,11 @@ export async function getMessage(id) {
   return memory.messages.find((m) => m.id === id) || null;
 }
 
-export async function createMessage({ channel_id, sender_id, display_name, is_anon, content, reply_to, ip_hash }) {
+export async function createMessage({ channel_id, sender_id, display_name, is_anon, content, attachment, reply_to, ip_hash }) {
   if (isMysql()) {
     const res = await run(
-      "INSERT INTO messages (channel_id, sender_id, display_name, is_anon, content, reply_to, ip_hash) VALUES (?,?,?,?,?,?,?)",
-      [channel_id, sender_id, display_name, is_anon ? 1 : 0, content, reply_to || null, ip_hash]
+      "INSERT INTO messages (channel_id, sender_id, display_name, is_anon, content, attachment, reply_to, ip_hash) VALUES (?,?,?,?,?,?,?,?)",
+      [channel_id, sender_id, display_name, is_anon ? 1 : 0, content, attachment ? JSON.stringify(attachment) : null, reply_to || null, ip_hash]
     );
     return getMessage(res.insertId);
   }
@@ -81,6 +93,7 @@ export async function createMessage({ channel_id, sender_id, display_name, is_an
     display_name,
     is_anon,
     content,
+    attachment: attachment || null,
     reply_to: reply_to || null,
     ip_hash: ip_hash || null,
     created_at: new Date().toISOString(),

@@ -42,6 +42,16 @@ export interface ReplySnapshot {
   created_at: string;
 }
 
+// Media attached to a message. Files are stored server-side (UPLOAD_DIR env or
+// ./uploads) and referenced by URL — only metadata travels with the message.
+export interface Attachment {
+  url: string;
+  name: string;
+  size: number;
+  mime: string;
+  kind: "image" | "audio" | "video" | "file";
+}
+
 export interface Message {
   id: number;
   channel_id: number;
@@ -49,6 +59,7 @@ export interface Message {
   display_name: string;
   is_anon: boolean;
   content: string;
+  attachment: Attachment | null;
   reply_to: number | null;
   reply: ReplySnapshot | null;
   created_at: string;

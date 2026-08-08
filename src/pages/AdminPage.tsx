@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "@tanstack/react-router";
 import {
   Activity,
   CreditCard,
@@ -149,7 +149,7 @@ export default function AdminPage() {
     return (
       <div className="grid min-h-full place-items-center p-6">
         <div className="card w-full max-w-sm animate-fadeUp p-8">
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-accent to-rosex text-white shadow-glow">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent text-white">
             <ShieldCheck className="h-7 w-7" />
           </span>
           <h1 className="font-display mt-4 text-center text-xl font-bold tracking-tight">Admin console</h1>
@@ -475,7 +475,7 @@ export default function AdminPage() {
         <TabsContent value="payments" className="mt-4 space-y-2">
           {payments.map((p) => (
             <div key={p.id} className="card flex flex-wrap items-center gap-3 p-3.5">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-gold to-orange-500 text-white">
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-gold text-white">
                 <CreditCard className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">

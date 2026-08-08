@@ -1,7 +1,7 @@
 // Auth routes — open registration; admins are users with role='admin'.
 import { Router } from "express";
 import * as dbUsers from "../db/users.mjs";
-import { hashPassword, signUser, userCookieOpts, USER_COOKIE, verifyPassword } from "../auth.mjs";
+import { CSRF_COOKIE, csrfCookieOpts, hashPassword, signUser, userCookieOpts, USER_COOKIE, verifyPassword, verifyToken } from "../auth.mjs";
 import { currentUser, loginLimiter, registerLimiter, USERNAME_RE } from "./helpers.mjs";
 
 export function authRoutes() {
@@ -16,7 +16,10 @@ export function authRoutes() {
       return res.status(400).json({ error: "Password must be 6–100 characters" });
     const user = await dbUsers.createUser({ username: name, password_hash: await hashPassword(password) });
     if (!user) return res.status(409).json({ error: "Username already taken" });
-    res.cookie(USER_COOKIE, signUser(user.id, user.username, user.role), userCookieOpts);
+    const token = signUser(user.id, user.username, user.role);
+    res.cookie(USER_COOKIE, token, userCookieOpts);
+    // Readable CSRF cookie mirrors the token inside the JWT (double-submit).
+    res.cookie(CSRF_COOKIE, verifyToken(token).csrf, csrfCookieOpts);
     res.status(201).json({ id: user.id, username: user.username, role: user.role });
   });
 
@@ -27,7 +30,9 @@ export function authRoutes() {
     const user = await dbUsers.findUser(username.trim());
     if (!user || !(await verifyPassword(password, user.password_hash)))
       return res.status(401).json({ error: "Invalid username or password" });
-    res.cookie(USER_COOKIE, signUser(user.id, user.username, user.role), userCookieOpts);
+    const token = signUser(user.id, user.username, user.role);
+    res.cookie(USER_COOKIE, token, userCookieOpts);
+    res.cookie(CSRF_COOKIE, verifyToken(token).csrf, csrfCookieOpts);
     res.json({ id: user.id, username: user.username, role: user.role });
   });
 

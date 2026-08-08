@@ -43,30 +43,62 @@ export class ApiError extends Error {
   }
 }
 
+// Double-submit CSRF: the server mirrors the session's CSRF token in a readable
+// cookie; state-changing requests must echo it back in this header. Cross-site
+// requests can send cookies but can't read this cookie or set the header.
+function csrfToken(): string {
+  try {
+    const m = document.cookie.match(/(?:^|;\s*)sypher_csrf=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  } catch {
+    return "";
+  }
+}
+
+async function parseError(res: Response): Promise<ApiError> {
+  let data: Record<string, unknown> = {};
+  let message = res.statusText || "Request failed";
+  try {
+    data = (await res.json()) as Record<string, unknown>;
+    if (typeof data.error === "string") message = data.error;
+  } catch {
+    /* no body */
+  }
+  return new ApiError(message, res.status, data);
+}
+
 async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-Guest-Id": getGuestId(),
   };
+  const csrf = csrfToken();
+  if (csrf && opts.method && opts.method !== "GET") headers["X-CSRF-Token"] = csrf;
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/api${path}`, { ...opts, headers, credentials: "include" });
   } catch {
     throw new ApiError("Backend inactive", 0);
   }
-  if (!res.ok) {
-    let data: Record<string, unknown> = {};
-    let message = res.statusText || "Request failed";
-    try {
-      data = (await res.json()) as Record<string, unknown>;
-      if (typeof data.error === "string") message = data.error;
-    } catch {
-      /* no body */
-    }
-    throw new ApiError(message, res.status, data);
-  }
+  if (!res.ok) throw await parseError(res);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
-export { request };
+// Multipart upload helper (file fields) — the browser sets Content-Type with
+// the boundary, so we must NOT set it manually.
+async function requestForm<T>(path: string, formData: FormData): Promise<T> {
+  const headers: Record<string, string> = { "X-Guest-Id": getGuestId() };
+  const csrf = csrfToken();
+  if (csrf) headers["X-CSRF-Token"] = csrf;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, { method: "POST", headers, body: formData, credentials: "include" });
+  } catch {
+    throw new ApiError("Backend inactive", 0);
+  }
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as T;
+}
+
+export { request, requestForm };

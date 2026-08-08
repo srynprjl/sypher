@@ -24,8 +24,8 @@ export default function Modal({ open, onClose, title, subtitle, children, wide }
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent wide={wide}>
-        {/* ember accent line */}
-        <div className="h-1 w-full bg-gradient-to-r from-accent via-rosex to-gold opacity-90" />
+        {/* flat accent line */}
+        <div className="h-1 w-full bg-accent" />
         <div className="p-6">
           <div className="mb-4 flex items-start justify-between gap-3 pr-6">
             <div className="min-w-0">

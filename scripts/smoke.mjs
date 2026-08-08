@@ -1,4 +1,4 @@
-// Nefonym integration smoke test (`npm run smoke`): boots the server on port
+// Sypher integration smoke test (`npm run smoke`): boots the server on port
 // 3999 with an in-memory store and exercises auth (one account system with
 // roles), CRUD, cooldowns, permissions, payments, tracking and realtime
 // WebSocket delivery. Exits non-zero on failure.
@@ -48,22 +48,31 @@ const waitFor = (needle, ms = 10000) =>
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// One cookie: nefonym_user. Admins are users with role="admin", so the same
-// cookie is used for admin and user endpoints. Pass auth:false to act as an
-// anonymous guest (the server assigns a fresh guest id via X-Guest-Id).
+// One cookie: nefonym_user (session) + sypher_csrf (double-submit CSRF token).
+// Admins are users with role="admin", so the same cookie is used for admin and
+// user endpoints. Pass auth:false to act as an anonymous guest (the server
+// assigns a fresh guest id via X-Guest-Id). Authed state-changing requests echo
+// the CSRF token in the X-CSRF-Token header, exactly like the web client.
 let cookie = "";
-const api = async (path, { method = "GET", body, guest, auth = true } = {}) => {
+let csrf = "";
+const api = async (path, { method = "GET", body, guest, auth = true, skipCsrf = false } = {}) => {
   const res = await fetch(BASE + "/api" + path, {
     method,
     headers: {
       "Content-Type": "application/json",
       ...(guest ? { "X-Guest-Id": guest } : {}),
       ...(auth && cookie ? { Cookie: cookie } : {}),
+      ...(auth && !skipCsrf && csrf && method !== "GET" ? { "X-CSRF-Token": csrf } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
-  const setCookie = res.headers.get("set-cookie");
-  if (setCookie && setCookie.includes("nefonym_user")) cookie = setCookie.split(";")[0];
+  // Match each cookie by NAME — the joined Set-Cookie header can contain
+  // several cookies in any order (session, csrf, guest…).
+  const setCookie = res.headers.get("set-cookie") || "";
+  const sessionMatch = setCookie.match(/(?:^|,\s*)nefonym_user=([^;,]+)/);
+  if (sessionMatch) cookie = `nefonym_user=${sessionMatch[1]}`;
+  const csrfMatch = setCookie.match(/(?:^|,\s*)sypher_csrf=([^;,]+)/);
+  if (csrfMatch) csrf = decodeURIComponent(csrfMatch[1]);
   let json = null;
   try {
     json = await res.json();
@@ -73,6 +82,7 @@ const api = async (path, { method = "GET", body, guest, auth = true } = {}) => {
 
 const registerUser = async (username, password) => {
   cookie = "";
+  csrf = "";
   const r = await api("/auth/register", { method: "POST", body: { username, password } });
   return r;
 };
@@ -91,6 +101,9 @@ try {
   // ── Admin is a user: same login, role-gated routes ──
   r = await api("/auth/login", { method: "POST", body: { username: "admin", password: "secret123" } });
   ok("admin logs in as a user", r.status === 200 && r.json.username === "admin" && r.json.role === "admin");
+  // CSRF guard: authed state-changing request without the token is rejected.
+  r = await api("/admin/servers", { method: "POST", body: { name: "No CSRF" }, skipCsrf: true });
+  ok("authed POST without CSRF token rejected", r.status === 403);
   r = await api("/auth/login", { method: "POST", body: { username: "admin", password: "wrong" } });
   ok("admin login rejected", r.status === 401);
   r = await api("/auth/me");

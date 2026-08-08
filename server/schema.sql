@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS messages (
   display_name VARCHAR(32) NOT NULL,
   is_anon TINYINT(1) NOT NULL DEFAULT 1,
   content TEXT NOT NULL,
+  -- Media attachment (JSON: {url, name, size, mime, kind}) — files live in
+  -- UPLOAD_DIR or ./uploads; this stores only the reference.
+  attachment TEXT NULL,
   reply_to INT NULL,
   ip_hash VARCHAR(32) NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),

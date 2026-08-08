@@ -2,7 +2,7 @@
 // The server switcher is a horizontal row of rounded tiles at the top (not a
 // vertical icon rail), with the channel list below it. Rendered as a static
 // column on desktop and a slide-over drawer on mobile.
-import { Link } from "react-router-dom";
+import { Link } from "@tanstack/react-router";
 import { Check, Eye, Hash, Link2, Lock, LogIn, LogOut, Plus, Radio, Settings, ShieldCheck, Timer, Users } from "lucide-react";
 import type { ChannelInfo, ServerInfo } from "../lib/types";
 import { hashGradient, initials } from "../lib/format";

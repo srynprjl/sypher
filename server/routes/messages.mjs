@@ -5,6 +5,7 @@ import * as dbServers from "../db/servers.mjs";
 import * as dbMessages from "../db/messages.mjs";
 import { clientIp } from "../geo.mjs";
 import { clamp, enforceCooldown, hash, isAdminUser, MAX_MSG, msgLimiter, resolveIdentity } from "./helpers.mjs";
+import { deleteUploadByUrl, sanitizeAttachment } from "./upload.mjs";
 
 export function messageRoutes(hub) {
   const router = Router();
@@ -28,7 +29,9 @@ export function messageRoutes(hub) {
 
     const { content, display_name, reply_to } = req.body || {};
     const text = typeof content === "string" ? content.trim() : "";
-    if (!text) return res.status(400).json({ error: "Message is empty" });
+    const attachment = sanitizeAttachment(req.body?.attachment);
+    // A message must have text and/or an attachment.
+    if (!text && !attachment) return res.status(400).json({ error: "Message is empty" });
     if (text.length > MAX_MSG)
       return res.status(400).json({ error: `Message too long (max ${MAX_MSG} characters)` });
 
@@ -52,6 +55,7 @@ export function messageRoutes(hub) {
       display_name: name,
       is_anon: isAnon,
       content: text,
+      attachment,
       reply_to: reply_to ? clamp(reply_to, 1, 1e9, 0) : null,
       ip_hash: hash(clientIp(req)).slice(0, 16),
     });
@@ -96,6 +100,8 @@ export function messageRoutes(hub) {
     const ctx = await canModify(req, res);
     if (!ctx) return;
     await dbMessages.deleteMessage(ctx.msg.id);
+    // Free the stored file when an attached message is deleted.
+    if (ctx.msg.attachment) deleteUploadByUrl(ctx.msg.attachment.url);
     hub.broadcastToChannel(ctx.msg.channel_id, {
       type: "message:delete",
       id: ctx.msg.id,

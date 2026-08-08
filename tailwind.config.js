@@ -1,50 +1,47 @@
 /** @type {import('tailwindcss').Config} */
 import tailwindcssAnimate from "tailwindcss-animate";
 
+// Sypher design system — every color is a CSS variable (--s-*) swapped by the
+// active theme in src/index.css. No hardcoded hex in components, no gradients:
+// flat fills + hairline borders + one accent. Fonts are CSS vars too, set from
+// the Google Fonts picker (src/lib/theme.ts).
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        // Ember — a warm sunset burning in a deep plum void. Deliberately far
-        // from Discord's cool blurple: amber→rose fire instead of violet→cyan.
-        void: "#0e0a11", // deepest layer
-        base: "#171118", // page background (warm plum charcoal)
-        panel: "#211a26", // panels / chat column
-        panel2: "#2d2434", // hover surfaces
-        rail: "#0e0a11",
-        inputbg: "#1a1320", // inputs
-        activec: "#382b42", // active channel
-        edge: "#3b2f42", // borders / dividers
-        ink: "#f6eef2", // primary text (warm off-white)
-        dim: "#b3a3ad", // muted text
-        faint: "#7d6a77", // faint text
-        accent: "#f97316", // ember orange — primary action
-        acc2: "#ea580c", // orange hover
-        rosex: "#fb7185", // coral rose — secondary accent
-        gold: "#fbbf24", // amber highlight
-        online: "#34d399",
-        danger: "#f43f5e",
+        void: "rgb(var(--s-void) / <alpha-value>)", // deepest layer
+        base: "rgb(var(--s-bg) / <alpha-value>)", // page background
+        panel: "rgb(var(--s-surface) / <alpha-value>)", // panels / chat column
+        panel2: "rgb(var(--s-surface2) / <alpha-value>)", // hover surfaces
+        rail: "rgb(var(--s-void) / <alpha-value>)",
+        inputbg: "rgb(var(--s-surface3) / <alpha-value>)", // inputs
+        activec: "rgb(var(--s-surface4) / <alpha-value>)", // active channel
+        edge: "rgb(var(--s-border) / <alpha-value>)", // borders / dividers
+        ink: "rgb(var(--s-text) / <alpha-value>)", // primary text
+        dim: "rgb(var(--s-muted) / <alpha-value>)", // muted text
+        faint: "rgb(var(--s-faint) / <alpha-value>)", // faint text
+        accent: "rgb(var(--s-accent) / <alpha-value>)", // primary action
+        acc2: "rgb(var(--s-accent2) / <alpha-value>)", // accent hover
+        rosex: "rgb(var(--s-accent2) / <alpha-value>)", // legacy alias
+        gold: "rgb(var(--s-warn) / <alpha-value>)", // warning highlight
+        online: "rgb(var(--s-online) / <alpha-value>)",
+        danger: "rgb(var(--s-danger) / <alpha-value>)",
       },
       fontFamily: {
-        display: ['"Space Grotesk"', "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
-        brand: ['"Instrument Serif"', "Georgia", "serif"],
-        sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "Helvetica Neue", "Arial", "sans-serif"],
+        display: ["var(--s-font-display)"],
+        brand: ["var(--s-font-display)"],
+        sans: ["var(--s-font-body)"],
         mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
       borderRadius: {
         xl2: "1.25rem",
       },
       boxShadow: {
-        glow: "0 0 24px -6px rgba(249, 115, 22, 0.5)",
-        glowSm: "0 0 14px -4px rgba(249, 115, 22, 0.42)",
+        glow: "0 0 22px -8px rgb(var(--s-accent) / 0.45)",
+        glowSm: "0 0 12px -6px rgb(var(--s-accent) / 0.4)",
         card: "0 18px 48px -18px rgba(0, 0, 0, 0.7)",
-        input: "0 0 0 2px rgba(249, 115, 22, 0.6)",
-      },
-      backgroundImage: {
-        // warm ember glow + a faint cool counter-glow at the bottom
-        emberglow:
-          "radial-gradient(55% 50% at 12% 0%, rgba(249,115,22,0.15) 0%, transparent 60%), radial-gradient(48% 44% at 88% 6%, rgba(251,113,133,0.12) 0%, transparent 60%), radial-gradient(72% 58% at 50% 112%, rgba(192,38,211,0.10) 0%, transparent 55%)",
+        input: "0 0 0 2px rgb(var(--s-accent) / 0.55)",
       },
       keyframes: {
         shimmer: {

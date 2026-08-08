@@ -1,0 +1,392 @@
+// Sypher developer docs — an in-app docs site.
+// Everything a developer needs: where each piece lives, how to run it, how to
+// deploy it for free, and how to change/extend it. Keep this in sync when the
+// architecture moves. Content is inline JSX so it type-checks with the app.
+import { useState, type ReactNode } from "react";
+
+interface DocSection {
+  id: string;
+  title: string;
+  body: ReactNode;
+}
+
+const SECTIONS: DocSection[] = [
+  {
+    id: "overview",
+    title: "Overview",
+    body: (
+      <>
+        <p>
+          <strong>Sypher</strong> is an anonymous voice &amp; text community app. Anyone can open the site, pick a
+          display name (or stay Anon), browse public rooms, join by invite link, send text/emoji/GIFs, share compressed
+          images and files, record voice notes, and join live anonymous voice rooms.
+        </p>
+        <p>
+          Accounts are optional (open registration): guests use localStorage for their sidebar; logged-in users get their
+          servers synced across devices and can create servers.
+        </p>
+        <h3>Stack</h3>
+        <ul>
+          <li><strong>Frontend:</strong> React 18 + Vite + TypeScript, TanStack Router + TanStack Query, Tailwind CSS + shadcn/ui-style Radix primitives.</li>
+          <li><strong>Backend:</strong> Node + Express (ESM, zero build step) + a WebSocket hub (ws).</li>
+          <li><strong>Database:</strong> MySQL (mysql2) with an automatic schema migration on boot, or a persistent in-memory demo store (data/db.json) when no DB is configured.</li>
+          <li><strong>Storage:</strong> UPLOAD_DIR (your cPanel webdisk) or ./uploads for media.</li>
+        </ul>
+        <h3>Repo layout</h3>
+        <pre>{`server/            Express API + WS hub (plain .mjs, no build step)
+  index.mjs       entry: port rules, helmet, CORS, static dist/, bootstrap admin
+  auth.mjs        bcrypt + JWT sessions + CSRF token minting
+  ws.mjs          realtime hub: channels, presence, typing, voice rooms
+  schema.sql      MySQL schema (auto-applied on boot)
+  db/             data layer: index (pool/store/migrations) + domain modules
+  routes/         API routers: auth, servers, messages, payments, tracking,
+                  admin, upload + helpers (validation, rate limits, csrf)
+  geo.mjs         visitor geo lookup (optional)
+src/               React frontend (Vite)
+  router.tsx      TanStack Router route tree
+  main.tsx        entry: QueryClient + Router providers, theme init
+  lib/            api/ (REST client modules), hooks.ts (TanStack Query layer),
+                  query.ts, socket.ts (ws client), store.tsx (app context),
+                  theme.ts, media.ts, voice.ts, format.ts, types.ts
+  pages/          ChatPage, PayPage, AdminPage, DocsPage, SettingsPage
+  components/     TopBar, ChannelSidebar, MessageInput/Item, VoicePanel,
+                  Onboarding, JoinInfoScreen, modals/, ui/ (Radix primitives)
+scripts/           smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs
+flutter/           Flutter mobile/desktop client (same backend)`}</pre>
+      </>
+    ),
+  },
+  {
+    id: "running",
+    title: "Run locally",
+    body: (
+      <>
+        <h3>1. Install</h3>
+        <pre>{`npm install        # or: bun install / pnpm install`}</pre>
+        <h3>2. Configure (optional)</h3>
+        <p>
+          Copy <code>env.example</code> → <code>.env</code> (or <code>.env.local</code>). The server loads both, with{" "}
+          <code>.env.local</code> winning. With no DB configured it runs in <em>demo mode</em> (data persists to{" "}
+          <code>data/db.json</code>).
+        </p>
+        <pre>{`# minimum useful set for local dev:
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=change-me
+# optional: MYSQL_HOST / MYSQL_USER / MYSQL_PASSWORD / MYSQL_DATABASE
+# optional: VITE_GIPHY_API_KEY=your_giphy_key   (GIF search)`}</pre>
+        <h3>3. Run</h3>
+        <pre>{`npm run dev        # Vite on :3000, API+WS on :3001 (proxy handles /api + /ws)
+npm run build      # production bundle into dist/
+npm start          # serve dist/ + API on :3001 (or $PORT)`}</pre>
+        <h3>4. Verify</h3>
+        <pre>{`npm run smoke      # integration smoke tests (boots server on :3001)
+curl http://localhost:3001/api/health`}</pre>
+        <p>
+          The admin account logs in through the normal login form — admins are just users with{" "}
+          <code>role="admin"</code>, so there is one login for everyone.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "env",
+    title: "Environment variables",
+    body: (
+      <>
+        <table>
+          <thead><tr><th>Var</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>PORT</code></td><td>HTTP port in production (cPanel injects this).</td></tr>
+            <tr><td><code>BACKEND_PORT</code></td><td>Force the API port (dev hosting).</td></tr>
+            <tr><td><code>JWT_SECRET</code></td><td><strong>Required in production.</strong> Signs session tokens. Change it and everyone is logged out.</td></tr>
+            <tr><td><code>ADMIN_USERNAME/PASSWORD</code></td><td>Bootstrap an admin user on first boot (role: admin).</td></tr>
+            <tr><td><code>MYSQL_HOST/PORT/USER/PASSWORD/DATABASE</code></td><td>MySQL connection (cPanel-friendly).</td></tr>
+            <tr><td><code>DATABASE_URL</code></td><td>Alternative single mysql:// URL.</td></tr>
+            <tr><td><code>MYSQL_SSL=true</code></td><td>Enable TLS to the DB.</td></tr>
+            <tr><td><code>UPLOAD_DIR</code></td><td>Media storage — point at your webdisk path. Defaults to ./uploads.</td></tr>
+            <tr><td><code>MAX_UPLOAD_MB</code></td><td>Per-file upload cap (default 8).</td></tr>
+            <tr><td><code>CORS_ORIGIN</code></td><td>Comma-separated frontend origins when frontend/backend are hosted apart.</td></tr>
+            <tr><td><code>COOKIE_SECURE=false</code></td><td>Only if you run the backend over plain http cross-site.</td></tr>
+            <tr><td><code>VITE_API_URL</code></td><td>Frontend: API base when hosted apart from the backend.</td></tr>
+            <tr><td><code>VITE_WS_URL</code></td><td>Frontend: WebSocket URL when hosted apart.</td></tr>
+            <tr><td><code>VITE_GIPHY_API_KEY</code></td><td>Frontend: enables GIF search in the composer.</td></tr>
+            <tr><td><code>VITE_STUN_URL / VITE_TURN_URL…</code></td><td>Voice chat ICE servers (defaults to Google STUN).</td></tr>
+          </tbody>
+        </table>
+      </>
+    ),
+  },
+  {
+    id: "auth",
+    title: "Auth & security",
+    body: (
+      <>
+        <h3>How login works</h3>
+        <ul>
+          <li>Passwords are hashed with <strong>bcrypt cost 12</strong>.</li>
+          <li>Sessions are 30-day <strong>JWT in an httpOnly cookie</strong> (SameSite=Lax same-origin, or SameSite=None+Secure with CORS_ORIGIN).</li>
+          <li>Admins are users with <code>role="admin"</code> — one login, role carried in the JWT; admin routes are gated server-side.</li>
+        </ul>
+        <h3>CSRF protection (double-submit)</h3>
+        <p>
+          Each session mints a CSRF token stored <em>inside</em> the JWT and mirrored in a readable cookie. State-changing
+          requests must echo it in the <code>X-CSRF-Token</code> header (<code>src/lib/api/client.ts</code> does this
+          automatically). A cross-site request can send cookies but can't read the token → the guard in{" "}
+          <code>server/routes/helpers.mjs</code> rejects it.
+        </p>
+        <h3>Rate limits & cooldowns</h3>
+        <ul>
+          <li>Register: 10/hour · Login: 12/15min · Messages: 60/min · Payments: 5/10min · Uploads: 30/10min</li>
+          <li>Per-server per-session send cooldown (default 5s, editable per server).</li>
+        </ul>
+        <h3>Other hardening</h3>
+        <ul>
+          <li>helmet headers, <code>x-powered-by</code> disabled, UUID/format validation on ids, ownership checks on every mutation, input length caps, payment amounts decided server-side from a plan whitelist.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "media",
+    title: "Storage & media",
+    body: (
+      <>
+        <h3>Where files go</h3>
+        <p>
+          <code>UPLOAD_DIR</code> env wins (point it at your cPanel <strong>webdisk</strong> mount, e.g.{" "}
+          <code>/home/you/webdisk/uploads</code>), otherwise <code>./uploads</code>. Files get random UUID names — the
+          MIME type decides the extension (never the client filename). Serving is immutable + long-cached. Deleting a
+          message deletes its stored file.
+        </p>
+        <h3>Compression</h3>
+        <p>
+          Images are re-encoded on the <strong>client</strong> (canvas → WebP, downscaled to 1600px, quality 0.8) so the
+          server needs no native image libraries — a deliberate choice for zero-friction cPanel installs. See{" "}
+          <code>src/lib/media.ts</code>.
+        </p>
+        <h3>Emoji, GIFs, voice notes</h3>
+        <ul>
+          <li>Emoji: emoji-picker-react in the composer popover.</li>
+          <li>GIF: Giphy search — add <code>VITE_GIPHY_API_KEY</code>; selected GIFs are downloaded and uploaded like any media.</li>
+          <li>Voice notes: MediaRecorder (webm/opus) → uploaded as audio attachments, played inline.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "voice",
+    title: "Voice chat",
+    body: (
+      <>
+        <p>
+          Anonymous voice rooms are a <strong>WebRTC mesh</strong> signaled through the existing WebSocket: the server
+          tracks who's in a channel's room (<code>voice:join/leave/presence</code>) and relays SDP/ICE offers
+          (<code>voice:signal</code>) between peers — no media ever touches the server.
+        </p>
+        <ul>
+          <li>Client: <code>src/lib/voice.ts</code> (VoiceManager) + <code>src/components/VoicePanel.tsx</code>.</li>
+          <li>Server: <code>server/ws.mjs</code> (voice room registry + relay).</li>
+          <li>STUN defaults to Google's; for hard NATs set <code>VITE_TURN_URL</code> + credentials (e.g. free Twilio/Cloudflare TURN).</li>
+          <li>Mesh is ideal for 2–6 people; for bigger rooms swap in an SFU (LiveKit/mediasoup) — the signaling protocol stays compatible.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "theming",
+    title: "Theming",
+    body: (
+      <>
+        <p>
+          The design is <strong>flat</strong> (no gradients) and driven entirely by CSS variables on <code>&lt;html&gt;</code>{" "}
+          (see <code>src/index.css</code>): each theme in <code>src/lib/theme.ts</code> sets the palette via{" "}
+          <code>data-theme</code>, and fonts are Google Fonts <code>&lt;link&gt;</code>s + CSS vars.
+        </p>
+        <h3>Add a theme</h3>
+        <pre>{`// 1. src/lib/theme.ts — register it
+{ id: "candy", name: "Candy", dark: true, blurb: "…", swatch: ["#1a0f14", "#2a1620", "#f472b6"] }
+// 2. src/index.css — define the palette
+[data-theme="candy"] {
+  --s-bg: 26 15 20; --s-surface: 42 22 32; --s-border: 60 32 46;
+  --s-text: 250 240 246; --s-muted: 200 175 188; --s-faint: 140 115 128;
+  --s-accent: 244 114 182; --s-accent2: 236 72 153; --s-online: 52 211 153;
+  --s-warn: 251 191 36; --s-danger: 244 63 94;
+}`}</pre>
+        <p>
+          Users pick theme + fonts in <code>/settings</code>; preferences persist in localStorage and apply before first
+          paint (<code>initTheme()</code> in <code>main.tsx</code>).
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "deploy",
+    title: "Deploy for free",
+    body: (
+      <>
+        <h3>Netlify or Vercel (frontend) + your MySQL (anywhere)</h3>
+        <ol>
+          <li>Build: <code>npm run build</code> → <code>dist/</code> is the static site. Deploy <code>dist/</code> to Netlify/Vercel.</li>
+          <li>Run the API separately: <code>npm start</code> on any always-on host (Railway/Render free tier, or a $5 VPS). Set <code>PORT</code>, <code>JWT_SECRET</code>, <code>MYSQL_*</code>, <code>UPLOAD_DIR</code>.</li>
+          <li>Point the frontend at it: <code>VITE_API_URL=https://your-api.example</code> + <code>VITE_WS_URL=wss://your-api.example</code>, and <code>CORS_ORIGIN=https://your-frontend.example</code> on the API. Rebuild with those env vars set.</li>
+        </ol>
+        <h3>cPanel (single server, simplest)</h3>
+        <ol>
+          <li>Upload the repo to <code>~/repositories/sypher</code> (or use Git Version Control).</li>
+          <li>Run <code>npm install</code> then <code>npm run build</code> (or build locally and upload <code>dist/</code>).</li>
+          <li>Node.js app (Passenger): app root <code>~/repositories/sypher</code>, startup file <code>server/index.mjs</code>, Node 18+.</li>
+          <li>Set env vars in the cPanel Node env UI: <code>PORT</code>, <code>JWT_SECRET</code>, <code>MYSQL_*</code>, <code>ADMIN_USERNAME/PASSWORD</code>, <code>UPLOAD_DIR</code>.</li>
+          <li>Create the MySQL DB in cPanel and add the user — the schema auto-creates on first boot.</li>
+          <li>For webdisk storage: set <code>UPLOAD_DIR</code> to the mounted webdisk path. Run <code>node scripts/cpanel-check.mjs</code> for a diagnosis.</li>
+        </ol>
+        <p>
+          The server serves <code>dist/</code> itself when it exists — one process, no CORS needed.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "api",
+    title: "API reference",
+    body: (
+      <>
+        <table>
+          <thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td>GET</td><td><code>/api/health</code></td><td>Liveness + db mode</td></tr>
+            <tr><td>POST</td><td><code>/api/auth/register</code> · <code>/login</code> · <code>/logout</code></td><td>Accounts (role-gated admin)</td></tr>
+            <tr><td>GET</td><td><code>/api/auth/me</code></td><td>Current user or null</td></tr>
+            <tr><td>GET/POST</td><td><code>/api/servers</code></td><td>List sidebar servers / create</td></tr>
+            <tr><td>GET/PATCH/DELETE</td><td><code>/api/servers/:id</code></td><td>Detail / update / delete (owner or admin)</td></tr>
+            <tr><td>GET</td><td><code>/api/servers/public</code></td><td>Public directory</td></tr>
+            <tr><td>POST</td><td><code>/api/servers/:id/join</code></td><td>Add to my synced sidebar</td></tr>
+            <tr><td>GET/POST</td><td><code>/api/channels/:id/messages</code></td><td>List (paginated) / send (cooldown + limits)</td></tr>
+            <tr><td>PATCH/DELETE</td><td><code>/api/messages/:id</code></td><td>Edit / delete (owner or admin; deletes files)</td></tr>
+            <tr><td>POST</td><td><code>/api/upload</code></td><td>Multipart upload (file + channelId)</td></tr>
+            <tr><td>GET</td><td><code>/api/uploads/:file</code></td><td>Stored media (immutable cache)</td></tr>
+            <tr><td>POST</td><td><code>/api/payments</code></td><td>Membership checkout (server-side plan pricing)</td></tr>
+            <tr><td>GET</td><td><code>/api/admin/*</code></td><td>Stats / servers / channels / logs (admin role)</td></tr>
+            <tr><td>GET</td><td><code>/api/tracking</code></td><td>Anonymous visit recording</td></tr>
+          </tbody>
+        </table>
+        <p>
+          WebSocket <code>/ws</code>: <code>join</code>, <code>name</code>, <code>typing</code>, <code>ping</code>,{" "}
+          <code>voice:join</code>, <code>voice:leave</code>, <code>voice:signal</code>; events:{" "}
+          <code>message:new/update/delete</code>, <code>presence</code>, <code>typing</code>,{" "}
+          <code>servers:changed</code>, <code>voice:presence/members/peer-joined/peer-left/signal</code>.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "flutter",
+    title: "Flutter apps",
+    body: (
+      <>
+        <p>
+          The <code>flutter/</code> folder is a Material 3 mobile/desktop client for the same backend. It talks REST to{" "}
+          <code>/api</code> and joins <code>/ws</code> for realtime — no Sypher-specific server code is needed.
+        </p>
+        <pre>{`cd flutter
+flutter pub get
+# point the app at your backend (lib/config.dart):
+#   const apiBase = String.fromEnvironment("API_BASE", defaultValue: "http://localhost:3001");
+flutter run        # pick a device/desktop target`}</pre>
+        <ul>
+          <li><code>lib/api/</code> — REST client (auth, servers, messages, uploads).</li>
+          <li><code>lib/socket/</code> — WebSocket channel + event streams.</li>
+          <li><code>lib/pages/</code> — login, server list, chat.</li>
+          <li>Anonymous by default, same account system, same upload endpoints.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "extending",
+    title: "Extending Sypher",
+    body: (
+      <>
+        <h3>Add an API endpoint</h3>
+        <pre>{`// 1. server/routes/yourfeature.mjs — a Router with your handlers
+export function yourRoutes(hub) { const r = express.Router(); r.get("/x", …); return r; }
+// 2. server/routes/index.mjs — mount it (csrf + auth middleware already applied)
+router.use(yourRoutes(hub));`}</pre>
+        <h3>Add a frontend feature</h3>
+        <pre>{`// 1. src/lib/api/yourfeature.ts — REST calls via request()
+// 2. src/lib/hooks.ts — a useQuery/useMutation for it (TanStack handles caching)
+// 3. src/router.tsx — add a route, or wire it into ChatPage`}</pre>
+        <h3>Add a database column</h3>
+        <p>
+          Add the <code>ALTER TABLE</code> to <code>migrateExistingDb()</code> in <code>server/db/index.mjs</code>{" "}
+          <em>and</em> the column to <code>server/schema.sql</code> (fresh installs). Boot once against MySQL to verify.
+        </p>
+        <h3>Conventions</h3>
+        <ul>
+          <li>Flat design: colors come from the CSS vars, never hardcoded hex.</li>
+          <li>Server code is plain ESM .mjs — run <code>node --check</code> after edits.</li>
+          <li><code>noUnusedLocals/Parameters</code> are on — keep imports clean.</li>
+          <li>After backend changes, run <code>npm run smoke</code>; after frontend, <code>npm run typecheck</code> + <code>npm run build</code>.</li>
+        </ul>
+      </>
+    ),
+  },
+];
+
+export default function DocsPage() {
+  const [active, setActive] = useState(SECTIONS[0].id);
+  const current = SECTIONS.find((s) => s.id === active) ?? SECTIONS[0];
+
+  return (
+    <div className="mx-auto max-w-5xl p-4 sm:p-6">
+      <header className="mb-6">
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-accent">Developer documentation</p>
+        <h1 className="font-display mt-1 text-2xl font-bold text-ink">Sypher developer guide</h1>
+        <p className="mt-1 max-w-2xl text-sm text-dim">
+          Where everything lives, how to run and host it, and how to change it. This page ships with the app — the repo
+          README mirrors it.
+        </p>
+      </header>
+
+      <div className="lg:grid lg:grid-cols-[220px_1fr] lg:gap-8">
+        {/* mobile nav */}
+        <select
+          value={active}
+          onChange={(e) => setActive(e.target.value)}
+          className="input mb-4 lg:hidden"
+          aria-label="Docs section"
+        >
+          {SECTIONS.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.title}
+            </option>
+          ))}
+        </select>
+
+        {/* desktop nav */}
+        <nav className="sticky top-4 hidden max-h-[calc(100vh-2rem)] self-start overflow-y-auto lg:block">
+          <ul className="space-y-0.5 border-l border-edge/60">
+            {SECTIONS.map((s) => (
+              <li key={s.id}>
+                <button
+                  onClick={() => setActive(s.id)}
+                  className={`-ml-px block w-full border-l-2 py-1.5 pl-3 text-left text-[13px] transition ${
+                    active === s.id
+                      ? "border-accent font-semibold text-accent"
+                      : "border-transparent text-dim hover:text-ink"
+                  }`}
+                >
+                  {s.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <article className="prose-docs min-w-0">
+          <h2 className="font-display text-lg font-bold text-ink">{current.title}</h2>
+          <div className="mt-3">{current.body}</div>
+        </article>
+      </div>
+    </div>
+  );
+}

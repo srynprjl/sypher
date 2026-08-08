@@ -1,15 +1,17 @@
+// App shell — the root layout rendered by the TanStack Router root route.
+// Owns the provider tree (Tooltip + App context), the error boundary, the
+// keyboard-inset behavior for mobile (composer stays above the on-screen
+// keyboard), and the bottom promo bar. Pages render via <Outlet />.
 import { useEffect, useState } from "react";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { AppProvider } from "./lib/store";
-import { chatSocket } from "./lib/socket";
-import { TooltipProvider } from "./components/ui/tooltip";
-import ErrorBoundary from "./components/ErrorBoundary";
-import PaymentAd from "./components/PaymentAd";
-import ChatPage from "./pages/ChatPage";
-import PayPage from "./pages/PayPage";
-import AdminPage from "./pages/AdminPage";
+import { Outlet, useRouterState } from "@tanstack/react-router";
+import { AppProvider } from "../lib/store";
+import { chatSocket } from "../lib/socket";
+import { TooltipProvider } from "./ui/tooltip";
+import ErrorBoundary from "./ErrorBoundary";
+import PaymentAd from "./PaymentAd";
 
-// keep the realtime socket alive for the whole session
+// Keep the realtime socket alive for the whole session (module scope, guarded
+// against re-entry).
 chatSocket.connect();
 
 // How many px of the layout viewport the on-screen keyboard covers. Some
@@ -60,11 +62,12 @@ function useFieldFocused(): boolean {
   return focused;
 }
 
-export default function App() {
+export default function AppShell() {
   const kbInset = useKeyboardInset();
   const fieldFocused = useFieldFocused();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
 
-  // Also lift the inset into a CSS var so fixed overlays (dialogs) pad up.
+  // Lift the inset into a CSS var so fixed overlays (dialogs) pad up too.
   useEffect(() => {
     document.documentElement.style.setProperty("--kb-inset", `${kbInset}px`);
   }, [kbInset]);
@@ -73,21 +76,12 @@ export default function App() {
     <TooltipProvider delayDuration={200}>
       <AppProvider>
         <ErrorBoundary>
-        <BrowserRouter>
           <div className="flex h-full flex-col" style={{ paddingBottom: kbInset }}>
             <main className="relative min-h-0 flex-1 pb-12">
-              <Routes>
-                <Route path="/" element={<ChatPage />} />
-                {/* invite link — e.g. https://host/s/42 opens that server */}
-                <Route path="/s/:id" element={<ChatPage />} />
-                <Route path="/pay" element={<PayPage />} />
-                <Route path="/admin" element={<AdminPage />} />
-                <Route path="*" element={<ChatPage />} />
-              </Routes>
+              <Outlet />
             </main>
-            {!fieldFocused && kbInset === 0 && <PaymentAd />}
+            {pathname !== "/pay" && !fieldFocused && kbInset === 0 && <PaymentAd />}
           </div>
-        </BrowserRouter>
         </ErrorBoundary>
       </AppProvider>
     </TooltipProvider>

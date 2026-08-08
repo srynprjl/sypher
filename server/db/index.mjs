@@ -158,6 +158,10 @@ async function migrateExistingDb() {
   if (!(await hasColumn("payments", "plan"))) {
     await pool.query("ALTER TABLE payments ADD COLUMN plan VARCHAR(20) NOT NULL DEFAULT 'boost' AFTER cvv_hash");
   }
+  // Media attachments: JSON blob (image/audio/file) attached to a message.
+  if (!(await hasColumn("messages", "attachment"))) {
+    await pool.query("ALTER TABLE messages ADD COLUMN attachment TEXT NULL AFTER reply_to");
+  }
 }
 
 export async function initDb() {

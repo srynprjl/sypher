@@ -35,15 +35,23 @@ async function boot() {
 
 let { child, out } = await boot();
 // Admins are users — the same login endpoint creates the session cookie.
+// Session + CSRF tokens travel together: echo the readable CSRF cookie back in
+// the X-CSRF-Token header on state-changing requests (see server/routes/helpers.mjs).
 let r = await fetch(`${BASE}/api/auth/login`, {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ username: "admin", password: "secret123" }),
 });
-const cookie = r.headers.get("set-cookie").split(";")[0];
+const setCookie = r.headers.get("set-cookie") || "";
+const cookie = setCookie.match(/(?:^|,\s*)nefonym_user=([^;,]+)/)?.[1] || "";
+const csrf = setCookie.match(/(?:^|,\s*)sypher_csrf=([^;,]+)/)?.[1] || "";
 r = await fetch(`${BASE}/api/admin/servers`, {
   method: "POST",
-  headers: { "Content-Type": "application/json", Cookie: cookie },
+  headers: {
+    "Content-Type": "application/json",
+    Cookie: `nefonym_user=${cookie}`,
+    "X-CSRF-Token": decodeURIComponent(csrf),
+  },
   body: JSON.stringify({ name: "Persistent Lounge", description: "should survive", cooldown_seconds: 5 }),
 });
 ok("create server", r.status === 201);

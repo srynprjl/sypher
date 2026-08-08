@@ -9,7 +9,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-gradient-to-r from-accent to-rosex text-white shadow-glowSm hover:brightness-110 hover:shadow-glow",
+          "bg-accent text-white hover:bg-acc2",
         destructive: "bg-danger/90 text-white hover:bg-danger",
         outline: "border border-edge bg-transparent text-ink hover:bg-panel2",
         secondary: "bg-panel2 text-ink hover:bg-[#352b40]",

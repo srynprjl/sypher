@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -91,11 +91,11 @@ export default function PayPage() {
     return (
       <div className="grid min-h-full place-items-center p-4 sm:p-6">
         <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="card w-full max-w-md overflow-hidden">
-          <div className="h-1 w-full bg-gradient-to-r from-online via-rosex to-accent" />
+          <div className="h-1 w-full bg-online" />
           <div className="p-8">
             <div className="flex items-center justify-between">
               <span className="font-display text-lg font-bold tracking-tight">
-                Nefonym<span className="text-accent">+</span>
+                Sypher<span className="text-accent">+</span>
               </span>
               <span className="pill text-online">
                 <BadgeCheck className="h-3 w-3" /> Paid
@@ -106,7 +106,7 @@ export default function PayPage() {
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
                 transition={{ type: "spring", stiffness: 220, damping: 14, delay: 0.1 }}
-                className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-online to-rosex text-white shadow-glowSm"
+                className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-online text-white"
               >
                 <Check className="h-8 w-8" />
               </motion.div>
@@ -159,19 +159,19 @@ export default function PayPage() {
   return (
     <div className="grid min-h-full place-items-center p-4 sm:p-6">
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="card w-full max-w-3xl overflow-hidden">
-        <div className="h-1 w-full bg-gradient-to-r from-accent via-rosex to-gold" />
+        <div className="h-1 w-full bg-accent" />
         <div className="p-6 sm:p-8">
           <Link to="/" className="mb-5 inline-flex items-center gap-1.5 text-xs text-dim hover:text-ink">
             <ArrowLeft className="h-3.5 w-3.5" /> back to the club
           </Link>
 
           <div className="flex flex-wrap items-center gap-3">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-accent to-rosex text-white shadow-glow">
+            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-accent text-white">
               <Crown className="h-6 w-6" />
             </span>
             <div>
               <h1 className="font-display text-2xl font-bold tracking-tight">
-                Nefonym<span className="text-accent">+</span>
+                Sypher<span className="text-accent">+</span>
               </h1>
               <p className="text-xs text-dim">Membership — a little polish for your corner of the void.</p>
             </div>
@@ -193,7 +193,7 @@ export default function PayPage() {
                   }`}
                 >
                   {p.id === "legend" && (
-                    <span className="absolute -top-2 right-3 rounded-full bg-gradient-to-r from-gold to-orange-400 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#3a2b00]">
+                    <span className="absolute -top-2 right-3 rounded-full bg-gold px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#3a2b00]">
                       Best value
                     </span>
                   )}

@@ -24,7 +24,7 @@ const check = (name, cond, extra = "") => {
   if (!cond) fails++;
 };
 
-console.log("── Nefonym cPanel check ──────────────────────────────");
+console.log("── Sypher cPanel check ──────────────────────────────");
 console.log(`cwd: ${ROOT}`);
 console.log(`node: ${process.version}`);
 
