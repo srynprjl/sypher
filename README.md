@@ -3,13 +3,8 @@
 Sypher is a realtime anonymous chat application with text, images, files, voice notes and live voice rooms. Anyone can join a room instantly without an account, or create a free account to keep their servers synced across devices. All message content is encrypted at rest.
 
 - **Frontend:** React 19 + TypeScript + TanStack Start (SSR + file-based routes), TanStack Query, Tailwind CSS
-
-> **Migration branch (`tanstack-start`):** the frontend now runs on TanStack Start with
-> server-side rendering. The Express + WebSocket backend is unchanged for now and is
-> proxied in dev (`/api`, `/ws` → `:3001`). Stage 2 ports the Express routers into the
-> Start server (Nitro) and moves the WebSocket hub to `defineWebSocketHandler`. See
-> `src/ssr.tsx`, `src/client.tsx` and the route tree in `src/routes/` for the new shape.
-- **Backend:** Node.js + Express + WebSocket hub (plain ESM, no build step)
+- **Mobile/desktop client:** Flutter (Android / Linux / Windows) in `flutter/`, same backend
+- **Backend:** Node.js + Express + WebSocket hub (plain ESM, no build step; proxied by the SSR server in production, ported into Start/Nitro over time)
 - **Database:** MySQL (auto-migrated on boot) with an in-memory fallback for demo mode
 - **Storage:** local `./uploads` directory, or any path via `UPLOAD_DIR` (e.g. a cPanel webdisk)
 - **Security:** bcrypt password hashing, httpOnly JWT sessions, double-submit CSRF, rate limiting, AES-256-GCM encryption for stored messages
@@ -57,12 +52,12 @@ The admin account is created on first boot from `ADMIN_USERNAME` / `ADMIN_PASSWO
 ```bash
 bun run dev          # dev server (frontend + backend)
 bun run build        # production bundle into dist/
-bun run start        # serve dist/ + API from one process
+bun run start        # production: SSR server + proxied Express API (one process)
 bun run typecheck    # strict TypeScript check
 bun run smoke        # integration test suite (90 checks, isolated in-memory server)
 ```
 
-A `Makefile` mirrors these (`make dev`, `make check`, ...). A Nix dev shell is available via `nix develop` (`flake.nix`).
+A `Makefile` mirrors these (`make dev`, `make check`, `make test-env`, ...). A Nix dev shell is available via `nix develop` (`flake.nix`).
 
 ---
 
@@ -105,17 +100,15 @@ The app is served on `http://localhost:3000` (override with `APP_PORT`). MySQL d
 ### Option B: cPanel
 
 1. Upload or clone the repository (e.g. `~/repositories/sypher`), run `bun install && bun run build`.
-2. Create a Node.js application: app root `~/repositories/sypher`, startup file `server/index.mjs`, Node 18+.
-3. Set environment variables in the Node app UI: `NODE_ENV=production`, `MYSQL_*`, `JWT_SECRET`, `ADMIN_USERNAME/PASSWORD`, `UPLOAD_DIR`.
+2. Create a Node.js application: app root `~/repositories/sypher`, startup file `scripts/prod-server.mjs`, Node 20.19+.
+3. Set environment variables in the Node app UI: `PORT`, `MYSQL_*`, `JWT_SECRET`, `ADMIN_USERNAME/PASSWORD`, `UPLOAD_DIR`.
 4. Create a MySQL database and user in cPanel and grant privileges. Tables are created automatically on first boot.
-5. Restart the app. It serves the frontend and API from one process.
+5. Restart the app. It serves the SSR frontend, static assets and the API (and spawns the Express backend on `PORT+1`) from one process.
 6. Sanity check: `node scripts/cpanel-check.mjs` prints PASS/FAIL for the environment.
 
-### Option C: Netlify / Vercel (frontend) + separate backend
+### Option C: Node host (VPS, Railway, Render)
 
-1. Backend: deploy the repo to any always-on Node host (Railway, Render, Fly.io), start `bun run start`, set `MYSQL_*`, `JWT_SECRET`, `UPLOAD_DIR`, `CORS_ORIGIN=https://your-frontend.example`.
-2. Frontend: build with `VITE_API_URL=https://your-backend.example` and `VITE_WS_URL=wss://your-backend.example`, deploy `dist/` to Netlify or Vercel, add an SPA redirect (`/* /index.html 200`) so invite links work.
-3. Both URLs must be HTTPS for cross-site cookies to work.
+The app is SSR-first: the built `dist/` is not a static site (the client hydrates from the server-rendered HTML), so it needs a Node runtime host. Deploy the repo, run `bun install && bun run build && bun run start`, and set `PORT`, `MYSQL_*`, `JWT_SECRET`, `UPLOAD_DIR`. To host the frontend and backend apart, keep `bun run start` on the backend box and point a separately built `dist/` at it with `VITE_API_URL` / `VITE_WS_URL` + `CORS_ORIGIN` (both HTTPS so cross-site cookies work).
 
 ---
 
@@ -131,17 +124,36 @@ server/            Express API + WebSocket hub (plain ESM)
   db/              data layer: MySQL pool + in-memory store + domain modules
   routes/          API routers: auth, servers, messages, dms, tracking, admin, upload
   geo.mjs          visitor geo lookup (optional)
-src/               React frontend
-  router.tsx       TanStack Router route tree
+src/               React 19 frontend (TanStack Start)
+  router.tsx       router factory (file-based routes in src/routes/)
+  client.tsx       client entry (hydration + theme init)
+  ssr.tsx          server entry (createStartHandler)
+  routes/          file-based routes: /, /s/$id, /c/$slug, /admin, /docs, /settings
   lib/             api/ (REST clients), hooks.ts (TanStack Query layer),
                    socket.ts (ws client), theme.ts, media.ts, voice.ts, types.ts
   pages/           ChatPage, AdminPage, DocsPage, SettingsPage
   components/      TopBar, ChannelSidebar, MessageInput/Item, VoicePanel, modals/, ui/
-scripts/           smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs
-flutter/           Flutter mobile client for the same backend (optional)
+scripts/           prod-server.mjs (prod SSR+proxy), flatten-client.mjs (post-build),
+                   smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs
+flutter/           Flutter client (Android/Linux/Windows) for the same backend
 ```
 
 Every module has a header comment explaining its role. The in-app docs at `/docs` cover the API reference, environment variables, theming, and how to extend the app.
+
+## Flutter client
+
+`flutter/` is a Material 3 client for the same backend (login, server sidebar, realtime chat over `/ws`), targeting Android, Linux and Windows. All tasks are Makefile targets:
+
+```bash
+make flutter-run                 # desktop app (Linux) against :3001
+make flutter-test                # unit/widget tests (offline-safe)
+make test-env                    # backend + flutter tests in one go
+make flutter-build-android       # APK (needs the Android SDK)
+make flutter-build-linux         # Linux release bundle
+make flutter-build-windows       # Windows release bundle (build on Windows)
+```
+
+`API_BASE` is compile-time (`--dart-define`), default `http://localhost:3001` — pass it per target, e.g. `make flutter-build-android API_BASE=https://api.yourdomain.com`. See `flutter/README.md` for details.
 
 ---
 

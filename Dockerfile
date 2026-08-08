@@ -1,10 +1,11 @@
 # Sypher — multi-stage Docker build.
 #
-# Stage 1: install deps and build the frontend (Vite).
-# Stage 2: runtime image with Node + the built dist/ + the Express/WS server.
+# Stage 1: install deps and build the frontend (TanStack Start).
+# Stage 2: runtime image with Node + the built dist/ + the production server.
 #
-# The production server (server/index.mjs) serves dist/ and the API/WebSocket
-# from one process, so a single exposed port is enough.
+# scripts/prod-server.mjs is the production entry: it serves the SSR HTML +
+# dist/client assets, and spawns the Express/WebSocket backend on PORT+1
+# (proxied internally) — one exposed port is enough.
 
 # ── build stage ─────────────────────────────────────────────────────
 FROM node:20-alpine AS build
@@ -35,4 +36,4 @@ COPY scripts ./scripts
 RUN mkdir -p /app/uploads
 
 EXPOSE 3000
-CMD ["bun", "server/index.mjs"]
+CMD ["bun", "scripts/prod-server.mjs"]

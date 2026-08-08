@@ -10,7 +10,6 @@ import "package:sypher_flutter/config.dart";
 /// CSRF: the backend mints a readable `sypher_csrf` cookie on login/register
 /// and requires the `X-CSRF-Token` header on state-changing requests. We store
 /// that cookie too and attach the header automatically.
-library;
 
 import "dart:convert";
 
@@ -62,19 +61,25 @@ class ApiClient {
       if (_cookie != null) "Cookie": _cookie!,
       if (method != "GET" && _csrf != null) "X-CSRF-Token": _csrf!,
     };
+    final client = http.Client();
     http.Response res;
     try {
       if (multipart) {
-        res = await http.post(uri, headers: headers, body: body);
+        res = await client.post(uri, headers: headers, body: body);
       } else if (method == "GET") {
-        res = await http.get(uri, headers: headers);
+        res = await client.get(uri, headers: headers);
       } else {
-        headers["Content-Type"] = "application/json";
-        res = await http.request(uri,
-            method: method, headers: headers, body: jsonEncode(body ?? {}));
+        // package:http has no top-level `request`/`send` — use a Request via Client.
+        final req = http.Request(method, uri)
+          ..headers.addAll(headers)
+          ..headers["Content-Type"] = "application/json"
+          ..body = jsonEncode(body ?? {});
+        res = await http.Response.fromStream(await client.send(req));
       }
     } catch (e) {
       throw ApiException(0, "Backend unreachable: $e");
+    } finally {
+      client.close();
     }
     _absorbCookies(res);
     final decoded = res.body.isEmpty ? null : jsonDecode(res.body);
@@ -88,31 +93,33 @@ class ApiClient {
   }
 
   // ── auth ───────────────────────────────────────────────────────────
+  // Note: every accessor awaits _request BEFORE casting — casting the Future
+  // itself (no await) throws `Future<dynamic> is not a subtype` at runtime.
   Future<Map<String, dynamic>> login(String username, String password) async =>
       (await _request("/auth/login", method: "POST", body: {"username": username, "password": password})) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> register(String username, String password) async =>
       (await _request("/auth/register", method: "POST", body: {"username": username, "password": password})) as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>?> me() async => _request("/auth/me") as Map<String, dynamic>?;
+  Future<Map<String, dynamic>?> me() async => await _request("/auth/me") as Map<String, dynamic>?;
 
-  Future<void> logout() async => _request("/auth/logout", method: "POST");
+  Future<void> logout() async => await _request("/auth/logout", method: "POST");
 
   // ── servers ────────────────────────────────────────────────────────
-  Future<List<dynamic>> servers() async => _request("/servers") as List<dynamic>;
+  Future<List<dynamic>> servers() async => await _request("/servers") as List<dynamic>;
 
   Future<Map<String, dynamic>> server(String id) async =>
-      _request("/servers/$id") as Map<String, dynamic>;
+      await _request("/servers/$id") as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> createServer(Map<String, dynamic> fields) async =>
       (await _request("/servers", method: "POST", body: fields)) as Map<String, dynamic>;
 
   Future<void> joinServer(String id) async =>
-      _request("/servers/$id/join", method: "POST", body: {});
+      await _request("/servers/$id/join", method: "POST", body: {});
 
   // ── messages ───────────────────────────────────────────────────────
   Future<Map<String, dynamic>> messages(int channelId, {int? before}) async =>
-      _request("/channels/$channelId/messages${before != null ? "?before=$before" : ""}") as Map<String, dynamic>;
+      await _request("/channels/$channelId/messages${before != null ? "?before=$before" : ""}") as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> sendMessage(
     int channelId,

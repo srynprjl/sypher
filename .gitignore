@@ -8,4 +8,6 @@ uploads
 !.env.example
 *.tsbuildinfo
 .DS_Store
-npm-debug.log*
+
+# TanStack Start plugin cache
+.tanstack/

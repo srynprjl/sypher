@@ -51,7 +51,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _load() async {
     try {
-      final page = await api.messages(widget.channelId) as Map<String, dynamic>;
+      final page = await api.messages(widget.channelId);
       if (mounted) {
         setState(() {
           _messages = page["messages"] as List<dynamic>;
@@ -59,10 +59,12 @@ class _ChatPageState extends State<ChatPage> {
         });
       }
     } on ApiException catch (e) {
-      if (mounted) setState(() {
-        _error = e.message;
-        _loading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -76,6 +78,7 @@ class _ChatPageState extends State<ChatPage> {
           setState(() => _messages = [..._messages, m]);
           _jumpToBottom();
         }
+        break;
       case "message:update":
         final m = data["message"] as Map<String, dynamic>;
         setState(() => _messages = [
@@ -112,7 +115,14 @@ class _ChatPageState extends State<ChatPage> {
       appBar: AppBar(title: Text("# ${widget.channelName}")),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : Column(
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_error!, textAlign: TextAlign.center),
+                  ),
+                )
+              : Column(
               children: [
                 Expanded(
                   child: ListView.builder(

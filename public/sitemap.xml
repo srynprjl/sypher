@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Sypher is a client-side SPA — these are the app's canonical routes.
-     Invite links (/s/<id>) are dynamic and intentionally not listed. -->
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://sypher.app/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
-  <url><loc>https://sypher.app/docs</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
-  <url><loc>https://sypher.app/settings</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>
-</urlset>

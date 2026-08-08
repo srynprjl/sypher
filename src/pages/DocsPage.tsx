@@ -30,14 +30,15 @@ const SECTIONS: DocSection[] = [
         </p>
         <h3>Stack</h3>
         <ul>
-          <li><strong>Frontend:</strong> React 18 + Vite + TypeScript, TanStack Router + TanStack Query, Tailwind CSS + shadcn/ui-style Radix primitives.</li>
-          <li><strong>Backend:</strong> Node + Express (ESM, zero build step) + a WebSocket hub (ws).</li>
+          <li><strong>Frontend:</strong> React 19 + TanStack Start (SSR + file-based routes) + TanStack Query, Tailwind CSS + shadcn/ui-style Radix primitives.</li>
+          <li><strong>Backend:</strong> Node + Express (ESM, zero build step) + a WebSocket hub (ws). The SSR server proxies <code>/api</code> + <code>/ws</code> to it in production.</li>
+          <li><strong>Flutter:</strong> <code>flutter/</code> — Android/Linux/Windows client for the same API + WS protocol.</li>
           <li><strong>Database:</strong> MySQL (mysql2) with an automatic schema migration on boot, or a persistent in-memory demo store (data/db.json) when no DB is configured.</li>
           <li><strong>Storage:</strong> UPLOAD_DIR (your cPanel webdisk) or ./uploads for media.</li>
         </ul>
         <h3>Repo layout</h3>
         <pre>{`server/            Express API + WS hub (plain .mjs, no build step)
-  index.mjs       entry: port rules, helmet, CORS, static dist/, bootstrap admin
+  index.mjs       entry: port rules, helmet, CORS, bootstrap admin
   auth.mjs        bcrypt + JWT sessions + CSRF token minting
   crypto.mjs      AES-256-GCM at-rest encryption for message content
   ws.mjs          realtime hub: channels, presence, typing, voice rooms, dm:new
@@ -47,17 +48,20 @@ const SECTIONS: DocSection[] = [
   routes/         API routers: auth, servers, messages, dms, tracking, admin,
                   upload + helpers (validation, rate limits, csrf)
   geo.mjs         visitor geo lookup (optional)
-src/               React frontend (Vite)
-  router.tsx      TanStack Router route tree
-  main.tsx        entry: QueryClient + Router providers, theme init
+src/               React 19 frontend (TanStack Start)
+  router.tsx      router factory (route tree from src/routes/, generated)
+  client.tsx      client entry: hydration + theme init
+  ssr.tsx         server entry: createStartHandler (streamed SSR)
+  routes/         file-based routes: /, /s/$id, /c/$slug, /admin, /docs, /settings
   lib/            api/ (REST client modules), hooks.ts (TanStack Query layer),
                   query.ts, socket.ts (ws client), store.tsx (app context),
                   theme.ts, media.ts, voice.ts, format.ts, types.ts
   pages/          ChatPage, AdminPage, DocsPage, SettingsPage
   components/     TopBar, ChannelSidebar, MessageInput/Item, VoicePanel,
                   Onboarding, JoinInfoScreen, modals/, ui/ (Radix primitives)
-scripts/           smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs
-flutter/           Flutter mobile/desktop client (same backend)`}</pre>
+scripts/           prod-server.mjs (prod SSR+proxy), flatten-client.mjs (post-build),
+                  smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs
+flutter/           Flutter client (Android/Linux/Windows, same backend)`}</pre>
       </>
     ),
   },
@@ -80,9 +84,9 @@ ADMIN_PASSWORD=change-me
 # optional: MYSQL_HOST / MYSQL_USER / MYSQL_PASSWORD / MYSQL_DATABASE
 # optional: VITE_GIPHY_API_KEY=your_giphy_key   (GIF search)`}</pre>
         <h3>3. Run</h3>
-        <pre>{`npm run dev        # Vite on :3000, API+WS on :3001 (proxy handles /api + /ws)
-npm run build      # production bundle into dist/
-npm start          # serve dist/ + API on :3001 (or $PORT)`}</pre>
+        <pre>{`npm run dev        # Start SSR on :3000, API+WS on :3001 (proxy handles /api + /ws)
+npm run build      # production build (client + SSR server) into dist/
+npm start          # SSR server on $PORT (default 3000), API/WS spawned on PORT+1`}</pre>
         <h3>4. Verify</h3>
         <pre>{`npm run smoke      # integration smoke tests (boots an isolated server on :3999)
 curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
@@ -236,34 +240,25 @@ curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
 }`}</pre>
         <p>
           Users pick theme + fonts in <code>/settings</code>; preferences persist in localStorage and apply before first
-          paint (<code>initTheme()</code> in <code>main.tsx</code>).
+          paint (<code>initTheme()</code> in <code>src/client.tsx</code>).
         </p>
       </>
     ),
   },
   {
     id: "deploy",
-    title: "Deploy for free",
+    title: "Hosting",
     body: (
       <>
-        <h3>Netlify or Vercel (frontend) + your MySQL (anywhere)</h3>
-        <ol>
-          <li>Build: <code>npm run build</code> → <code>dist/</code> is the static site. Deploy <code>dist/</code> to Netlify/Vercel.</li>
-          <li>Run the API separately: <code>npm start</code> on any always-on host (Railway/Render free tier, or a $5 VPS). Set <code>PORT</code>, <code>JWT_SECRET</code>, <code>MYSQL_*</code>, <code>UPLOAD_DIR</code>.</li>
-          <li>Point the frontend at it: <code>VITE_API_URL=https://your-api.example</code> + <code>VITE_WS_URL=wss://your-api.example</code>, and <code>CORS_ORIGIN=https://your-frontend.example</code> on the API. Rebuild with those env vars set.</li>
-        </ol>
-        <h3>cPanel (single server, simplest)</h3>
-        <ol>
-          <li>Upload the repo to <code>~/repositories/sypher</code> (or use Git Version Control).</li>
-          <li>Run <code>npm install</code> then <code>npm run build</code> (or build locally and upload <code>dist/</code>).</li>
-          <li>Node.js app (Passenger): app root <code>~/repositories/sypher</code>, startup file <code>server/index.mjs</code>, Node 18+.</li>
-          <li>Set env vars in the cPanel Node env UI: <code>PORT</code>, <code>JWT_SECRET</code>, <code>MYSQL_*</code>, <code>ADMIN_USERNAME/PASSWORD</code>, <code>UPLOAD_DIR</code>.</li>
-          <li>Create the MySQL DB in cPanel and add the user — the schema auto-creates on first boot.</li>
-          <li>For webdisk storage: set <code>UPLOAD_DIR</code> to the mounted webdisk path. Run <code>node scripts/cpanel-check.mjs</code> for a diagnosis.</li>
-        </ol>
         <p>
-          The server serves <code>dist/</code> itself when it exists — one process, no CORS needed.
+          The app is <strong>SSR-first</strong> — the built <code>dist/</code> is not a static site, so it needs a Node
+          runtime host. The repo README has the full walkthrough; the short version:
         </p>
+        <ul>
+          <li><strong>Docker:</strong> <code>docker compose up -d --build</code> (MySQL + app, named volumes).</li>
+          <li><strong>cPanel:</strong> Node.js app (Passenger) — app root <code>~/repositories/sypher</code>, startup file <code>scripts/prod-server.mjs</code>, Node 20.19+. It serves SSR HTML + assets and spawns the Express API on <code>PORT+1</code>. Set <code>PORT</code>, <code>JWT_SECRET</code>, <code>MYSQL_*</code>, <code>ADMIN_USERNAME/PASSWORD</code>, <code>UPLOAD_DIR</code>; for webdisk storage point <code>UPLOAD_DIR</code> at the mounted path and run <code>node scripts/cpanel-check.mjs</code> for a diagnosis.</li>
+          <li><strong>VPS / Railway / Render:</strong> <code>bun install && bun run build && bun run start</code> with the same env vars.</li>
+        </ul>
       </>
     ),
   },
@@ -310,17 +305,22 @@ curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
     body: (
       <>
         <p>
-          The <code>flutter/</code> folder is a Material 3 mobile/desktop client for the same backend. It talks REST to{" "}
-          <code>/api</code> and joins <code>/ws</code> for realtime — no Sypher-specific server code is needed.
+          The <code>flutter/</code> folder is a Material 3 client for the same backend — targets Android, Linux and
+          Windows. It talks REST to <code>/api</code> and joins <code>/ws</code> for realtime — no Sypher-specific server
+          code is needed. All tasks are Makefile targets from the repo root:
         </p>
-        <pre>{`cd flutter
-flutter pub get
-# point the app at your backend (lib/config.dart):
-#   const apiBase = String.fromEnvironment("API_BASE", defaultValue: "http://localhost:3001");
-flutter run        # pick a device/desktop target`}</pre>
+        <pre>{`make flutter-get              # fetch deps
+make flutter-run              # desktop app (Linux) -> localhost:3001
+make flutter-test             # unit/widget tests (offline-safe)
+make test-env                 # backend + flutter tests in one go
+make flutter-build-android    # APK (needs the Android SDK)
+make flutter-build-linux      # Linux release bundle
+make flutter-build-windows    # Windows release bundle (build on Windows)
+# API_BASE is a compile-time define, default http://localhost:3001:
+make flutter-build-android API_BASE=https://api.yourdomain.com`}</pre>
         <ul>
-          <li><code>lib/api/</code> — REST client (auth, servers, messages, uploads).</li>
-          <li><code>lib/socket/</code> — WebSocket channel + event streams.</li>
+          <li><code>lib/api/</code> — REST client (auth, servers, messages, uploads) + tiny cookie jar.</li>
+          <li><code>lib/services/</code> — WebSocket channel + event streams (same <code>/ws</code> protocol).</li>
           <li><code>lib/pages/</code> — login, server list, chat.</li>
           <li>Anonymous by default, same account system, same upload endpoints.</li>
         </ul>
@@ -340,7 +340,7 @@ router.use(yourRoutes(hub));`}</pre>
         <h3>Add a frontend feature</h3>
         <pre>{`// 1. src/lib/api/yourfeature.ts — REST calls via request()
 // 2. src/lib/hooks.ts — a useQuery/useMutation for it (TanStack handles caching)
-// 3. src/router.tsx — add a route, or wire it into ChatPage`}</pre>
+// 3. add a file in src/routes/ for the page, or wire it into ChatPage`}</pre>
         <h3>Add a database column</h3>
         <p>
           Add the <code>ALTER TABLE</code> to <code>migrateExistingDb()</code> in <code>server/db/index.mjs</code>{" "}

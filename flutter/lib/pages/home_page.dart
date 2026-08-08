@@ -66,7 +66,14 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(title: const Text("Sypher")),
       body: _loading && _servers.isEmpty
           ? const Center(child: CircularProgressIndicator())
-          : Row(
+          : _error != null && _servers.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_error!, textAlign: TextAlign.center),
+                  ),
+                )
+              : Row(
               children: [
                 // server list
                 SizedBox(
@@ -79,7 +86,7 @@ class _HomePageState extends State<HomePage> {
                           child: ListTile(
                             selected: s["id"] == _activeId,
                             title: Text(s["name"] as String, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text("${s["channel_count"]} channels"),
+                            subtitle: Text("${s["channel_count"] ?? 0} channels"),
                             onTap: () => _open(s["id"] as String),
                           ),
                         ),
