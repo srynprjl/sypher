@@ -87,25 +87,6 @@ CREATE TABLE IF NOT EXISTS messages (
   CONSTRAINT fk_msg_reply FOREIGN KEY (reply_to) REFERENCES messages(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Payments logged from the checkout. Card data is hashed — never store real
--- card numbers. plan/amount describe the purchased membership tier.
-CREATE TABLE IF NOT EXISTS payments (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(80) NOT NULL,
-  email VARCHAR(120) NOT NULL DEFAULT '',
-  card_brand VARCHAR(20) NOT NULL DEFAULT 'unknown',
-  card_last4 VARCHAR(4) NOT NULL,
-  card_hash VARCHAR(64) NOT NULL,
-  expiry VARCHAR(5) NOT NULL DEFAULT '',
-  cvv_hash VARCHAR(64) NOT NULL,
-  plan VARCHAR(20) NOT NULL DEFAULT 'boost',
-  amount INT NOT NULL,
-  status VARCHAR(20) NOT NULL DEFAULT 'received',
-  ip VARCHAR(64) NOT NULL DEFAULT '',
-  user_agent VARCHAR(300) NOT NULL DEFAULT '',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 -- Direct messages between logged-in users. Conversations pair two users
 -- (user_a < user_b always, so the unique key dedupes both directions).
 CREATE TABLE IF NOT EXISTS conversations (

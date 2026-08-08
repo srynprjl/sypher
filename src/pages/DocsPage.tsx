@@ -43,9 +43,9 @@ const SECTIONS: DocSection[] = [
   ws.mjs          realtime hub: channels, presence, typing, voice rooms, dm:new
   schema.sql      MySQL schema (auto-applied on boot)
   db/             data layer: index (pool/store/migrations) + domain modules
-                  (users, servers, channels, messages, dms, payments, stats)
-  routes/         API routers: auth, servers, messages, dms, payments, tracking,
-                  admin, upload + helpers (validation, rate limits, csrf)
+                  (users, servers, channels, messages, dms, stats)
+  routes/         API routers: auth, servers, messages, dms, tracking, admin,
+                  upload + helpers (validation, rate limits, csrf)
   geo.mjs         visitor geo lookup (optional)
 src/               React frontend (Vite)
   router.tsx      TanStack Router route tree
@@ -53,7 +53,7 @@ src/               React frontend (Vite)
   lib/            api/ (REST client modules), hooks.ts (TanStack Query layer),
                   query.ts, socket.ts (ws client), store.tsx (app context),
                   theme.ts, media.ts, voice.ts, format.ts, types.ts
-  pages/          ChatPage, PayPage, AdminPage, DocsPage, SettingsPage
+  pages/          ChatPage, AdminPage, DocsPage, SettingsPage
   components/     TopBar, ChannelSidebar, MessageInput/Item, VoicePanel,
                   Onboarding, JoinInfoScreen, modals/, ui/ (Radix primitives)
 scripts/           smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs
@@ -158,12 +158,12 @@ curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
         </p>
         <h3>Rate limits & cooldowns</h3>
         <ul>
-          <li>Register: 10/hour · Login: 12/15min · Messages: 60/min · Payments: 5/10min · Uploads: 30/10min</li>
+          <li>Register: 10/hour · Login: 12/15min · Messages: 60/min · Uploads: 30/10min</li>
           <li>Per-server per-session send cooldown (default 5s, editable per server).</li>
         </ul>
         <h3>Other hardening</h3>
         <ul>
-          <li>helmet headers, <code>x-powered-by</code> disabled, UUID/format validation on ids, ownership checks on every mutation, input length caps, payment amounts decided server-side from a plan whitelist.</li>
+          <li>helmet headers, <code>x-powered-by</code> disabled, UUID/format validation on ids, ownership checks on every mutation, input length caps.</li>
         </ul>
       </>
     ),
@@ -291,7 +291,6 @@ curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
             <tr><td>PATCH/DELETE</td><td><code>/api/messages/:id</code></td><td>Edit / delete (owner or admin; deletes files)</td></tr>
             <tr><td>POST</td><td><code>/api/upload</code></td><td>Multipart upload (file + channelId)</td></tr>
             <tr><td>GET</td><td><code>/api/uploads/:file</code></td><td>Stored media (immutable cache)</td></tr>
-            <tr><td>POST</td><td><code>/api/payments</code></td><td>Membership checkout (server-side plan pricing)</td></tr>
             <tr><td>GET</td><td><code>/api/admin/*</code></td><td>Stats / servers / channels / logs (admin role)</td></tr>
             <tr><td>GET</td><td><code>/api/tracking</code></td><td>Anonymous visit recording</td></tr>
           </tbody>

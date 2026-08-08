@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Activity,
-  CreditCard,
   Globe,
   Hash,
   LayoutDashboard,
@@ -15,13 +14,12 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import type { ChannelInfo, PaymentRecord, ServerInfo, ServerVisibility, Stats, VisitRecord } from "../lib/types";
+import type { ChannelInfo, ServerInfo, ServerVisibility, Stats, VisitRecord } from "../lib/types";
 import {
   adminCreateChannel,
   adminCreateServer,
   adminDeleteChannel,
   adminDeleteServer,
-  adminPayments,
   adminStats,
   adminUpdateChannel,
   adminUpdateServer,
@@ -38,13 +36,12 @@ import { clampCooldown, formatFull } from "../lib/format";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 
-type Tab = "servers" | "channels" | "messages" | "payments" | "visits";
+type Tab = "servers" | "channels" | "messages" | "visits";
 
 const TABS: { id: Tab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "servers", label: "Servers", icon: LayoutDashboard },
   { id: "channels", label: "Channels", icon: Hash },
   { id: "messages", label: "Messages", icon: MessageSquare },
-  { id: "payments", label: "Payments", icon: CreditCard },
   { id: "visits", label: "Footprints", icon: Users },
 ];
 
@@ -61,7 +58,6 @@ export default function AdminPage() {
   const [channelServerId, setChannelServerId] = useState<string | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [msgChannelId, setMsgChannelId] = useState<number | null>(null);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [visits, setVisits] = useState<VisitRecord[]>([]);
   const [allChannels, setAllChannels] = useState<Map<string, ChannelInfo[]>>(new Map());
 
@@ -117,11 +113,6 @@ export default function AdminPage() {
       .then((p) => setMessages(p.messages))
       .catch(() => setMsg("Failed to load messages."));
   }, [isAdmin, tab, msgChannelId]);
-
-  useEffect(() => {
-    if (!isAdmin || tab !== "payments") return;
-    void adminPayments().then(setPayments).catch(() => setMsg("Failed to load payments."));
-  }, [isAdmin, tab]);
 
   useEffect(() => {
     if (!isAdmin || tab !== "visits") return;
@@ -208,7 +199,6 @@ export default function AdminPage() {
             <StatChip icon={LayoutDashboard} label="servers" value={stats.servers} />
             <StatChip icon={Hash} label="channels" value={stats.channels} />
             <StatChip icon={MessageSquare} label="messages" value={stats.messages} />
-            <StatChip icon={CreditCard} label="payments" value={stats.payments} />
             <StatChip icon={Users} label="users" value={stats.users} />
           </div>
         )}
@@ -494,29 +484,6 @@ export default function AdminPage() {
             ))}
             {messages.length === 0 && <p className="text-sm text-faint">Pick a channel to moderate its messages.</p>}
           </div>
-        </div>
-        )}
-
-        {/* ── Payments tab ── */}
-        {tab === "payments" && (
-        <div className="space-y-2">
-          {payments.map((p) => (
-            <div key={p.id} className="card flex flex-wrap items-center gap-3 p-3.5">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-gold text-white">
-                <CreditCard className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-ink">
-                  {p.name} <span className="font-normal text-dim">· {p.email || "no email"}</span>
-                </p>
-                <p className="text-xs text-dim">
-                  {p.plan} · ${(p.amount / 100).toFixed(2)} · {p.card_brand.toUpperCase()} •••• {p.card_last4} · {formatFull(p.created_at)}
-                </p>
-              </div>
-              <span className="pill text-online">{p.status}</span>
-            </div>
-          ))}
-          {payments.length === 0 && <p className="text-sm text-faint">No payments yet.</p>}
         </div>
         )}
 

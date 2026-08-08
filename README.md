@@ -4,9 +4,6 @@ A realtime community app: drop in as a **guest** (or stay *Anon*), pick a displa
 rooms or open an invite link, send **text, emoji, GIFs, images, files and voice notes**, and join live
 **anonymous voice rooms**. No email, no phone — just a name (or none).
 
-> 👑 The bar at the bottom is **Sypher+** — a membership checkout (`/pay`). Pick a plan, enter any card
-> details, get an invoice-style receipt. Card fields are stored only as hashes; nothing is ever charged.
-
 > 🎨 The design is **flat — no gradients** — and fully themeable: `/settings` has 6 themes (including
 > **AMOLED**, pure black for OLED screens), body + display **Google Fonts** (Inter, Manrope, Space
 > Grotesk, Fraunces, Bebas Neue…), all applied live and saved to your device.
@@ -45,7 +42,7 @@ rooms or open an invite link, send **text, emoji, GIFs, images, files and voice 
 - **Encryption at rest** — every channel & DM message is AES-256-GCM encrypted before hitting MySQL
   (`server/crypto.mjs`); the key derives from `ENCRYPTION_KEY` (or `JWT_SECRET`) — rotating `JWT_SECRET` alone won't lose history if you set a dedicated key
 - **Admin powers** — full-page role-gated console at `/admin` (left rail + tabs): stats, create/rename/
-  delete servers & channels, per-server cooldown, delete *any* message, payments + visitor footprints
+  delete servers & channels, per-server cooldown, delete *any* message, visitor footprints
 - **Settings** — `/settings`: 6 themes (Ember, Ocean, Mint, Sakura, **AMOLED**, Paper), body + display
   fonts, live preview, saved to your device and applied before first paint
 - **Developer docs** — `/docs`: repo map, env reference, auth/security explainer, storage guide, API
@@ -126,7 +123,7 @@ secrets.
 | `npm run build`    | Builds the frontend into `dist/`                                |
 | `npm start`        | Production: serves `dist/` **and** the API/WS from one Express process |
 | `npm run typecheck`| `tsc -b --noEmit` (strict)                                      |
-| `npm run smoke`    | Integration suite (94 checks: auth, CSRF, CRUD, cooldowns, CORS, WS, voice, badges, slugs, DMs, encryption round-trip…). Boots an isolated in-memory server. |
+| `npm run smoke`    | Integration suite (90 checks: auth, CSRF, CRUD, cooldowns, CORS, WS, voice, badges, slugs, DMs, encryption round-trip…). Boots an isolated in-memory server. |
 | `npm run smoke` + `node scripts/check-persist.mjs` | Extra: demo-mode persistence across restarts |
 
 ---
@@ -213,12 +210,10 @@ in-app docs (`/docs` → Deploy for free) and below in "Separate hosting".
 - **CSRF (double-submit)**: each session mints a token stored *inside* the JWT and mirrored in a
   readable cookie; state-changing requests must echo it in `X-CSRF-Token`
   (`src/lib/api/client.ts` does this automatically; guard in `server/routes/helpers.mjs`).
-- **Rate limits**: register 10/hour · login 12/15min · messages 60/min · payments 5/10min ·
-  uploads 30/10min, plus a per-server per-session send cooldown enforced server-side.
+- **Rate limits**: register 10/hour · login 12/15min · messages 60/min · uploads 30/10min,
+  plus a per-server per-session send cooldown enforced server-side.
 - **Uploads**: size cap, MIME allowlist, UUID filenames (never the client's), immutable serving,
   path-traversal-proof deletion, files removed when their message is deleted.
-- **Payments**: amounts come from a server-side plan whitelist; card numbers/CVVs stored only as
-  SHA-256 hashes (last-4 kept for support).
 - **Hardening**: helmet headers, `x-powered-by` disabled, ownership checks on every mutation,
   UUID/format validation on all ids, IPs hashed for abuse prevention, tracking visible only to admins.
 
@@ -234,9 +229,9 @@ server/            Express API + WS hub (plain ESM .mjs, no build step)
   ws.mjs           realtime hub: channels, presence, typing, voice rooms, dm:new
   schema.sql       MySQL schema (auto-applied on boot)
   db/              data layer: index (pool/store/migrations) + domain modules
-                   (users, servers, channels, messages, dms, payments, stats)
-  routes/          API routers: auth, servers, messages, dms, payments,
-                   tracking, admin, upload + helpers (validation, rate, csrf)
+                   (users, servers, channels, messages, dms, stats)
+  routes/          API routers: auth, servers, messages, dms, tracking,
+                   admin, upload + helpers (validation, rate, csrf)
   geo.mjs          visitor geo lookup (optional)
 src/               React frontend (Vite)
   router.tsx       TanStack Router route tree
@@ -252,7 +247,7 @@ src/               React frontend (Vite)
     voice.ts       WebRTC mesh VoiceManager over the socket
     format.ts      time/names/avatars (flat solid colors — no gradients)
     types.ts       shared API types
-  pages/           ChatPage, PayPage, AdminPage, DocsPage, SettingsPage
+  pages/           ChatPage, AdminPage, DocsPage, SettingsPage
   components/      TopBar, ChannelSidebar, MessageInput/Item, VoicePanel,
                    Onboarding, JoinInfoScreen, modals/, ui/ (Radix primitives)
 scripts/           smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs

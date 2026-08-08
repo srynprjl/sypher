@@ -1,5 +1,5 @@
 // Shared route helpers — validation, identity resolution, role middleware,
-// rate limiters, per-server cooldowns and payment-plan whitelist.
+// rate limiters and per-server cooldowns.
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { CSRF_COOKIE, GUEST_COOKIE, readUserToken, verifyToken, guestCookieOpts, csrfCookieOpts } from "../auth.mjs";
@@ -12,13 +12,6 @@ export const SERVER_ID_RE = /^[a-zA-Z0-9-]{1,64}$/;
 export const SLUG_RE = /^[a-z0-9-]{3,32}$/;
 // Self-set chat badge: short, printable, no markup.
 export const BADGE_RE = /^[a-zA-Z0-9_\-+]{1,24}$/;
-
-// Whitelisted membership plans — amounts are decided here, never by the client.
-export const PLANS = {
-  boost: { amount: 499, label: "Boost" },
-  premium: { amount: 999, label: "Premium" },
-  legend: { amount: 9999, label: "Legend" },
-};
 
 // Any logged-in account (role user or admin).
 export function currentUser(req) {
@@ -103,18 +96,8 @@ export const sanitizeServerId = (v) => (typeof v === "string" && SERVER_ID_RE.te
 
 export const hash = (v) => crypto.createHash("sha256").update(String(v)).digest("hex");
 
-export function detectBrand(cardNumber) {
-  const n = cardNumber.replace(/\D/g, "");
-  if (/^4/.test(n)) return "visa";
-  if (/^5[1-5]/.test(n)) return "mastercard";
-  if (/^3[47]/.test(n)) return "amex";
-  if (/^6/.test(n)) return "discover";
-  return "unknown";
-}
-
 // ── rate limiters ────────────────────────────────────────────────────
 export const msgLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
-export const paymentLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 5, standardHeaders: true, legacyHeaders: false });
 export const loginLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 12, standardHeaders: true, legacyHeaders: false });
 export const registerLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
 

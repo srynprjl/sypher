@@ -76,20 +76,6 @@ export interface MessagePage {
   hasMore: boolean;
 }
 
-export interface PaymentRecord {
-  id: number;
-  name: string;
-  email: string;
-  card_brand: string;
-  card_last4: string;
-  expiry: string;
-  plan: string;
-  amount: number;
-  status: string;
-  ip: string;
-  created_at: string;
-}
-
 export interface VisitRecord {
   id: number;
   session_id: string;
@@ -139,12 +125,5 @@ export interface Stats {
   servers: number;
   channels: number;
   messages: number;
-  payments: number;
   users: number;
 }
-
-export const PLANS = [
-  { id: "boost", label: "Boost", price: 499, monthly: true, blurb: "A glowing profile ring, custom accent color, and priority room." },
-  { id: "premium", label: "Premium", price: 999, monthly: true, blurb: "Everything in Boost, plus larger uploads, animated emotes and early access." },
-  { id: "legend", label: "Legend", price: 9999, monthly: false, blurb: "Lifetime membership. A forever badge, custom banner and a founder profile." },
-] as const;

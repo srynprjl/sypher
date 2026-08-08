@@ -1,4 +1,4 @@
-import type { PaymentRecord, ServerInfo, Stats, VisitRecord } from "../types";
+import type { ServerInfo, Stats, VisitRecord } from "../types";
 import { request } from "./client";
 import type { ServerFields } from "./servers";
 
@@ -20,5 +20,4 @@ export const adminUpdateChannel = (id: number, fields: Partial<{ name: string; t
 export const adminDeleteChannel = (id: number) => request<{ ok: boolean }>(`/admin/channels/${id}`, { method: "DELETE" });
 
 // ── admin: logs ──
-export const adminPayments = () => request<PaymentRecord[]>("/admin/payments");
 export const adminVisits = () => request<VisitRecord[]>("/admin/visits");

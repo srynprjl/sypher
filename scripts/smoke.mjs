@@ -1,7 +1,7 @@
 // Sypher integration smoke test (`npm run smoke`): boots the server on port
 // 3999 with an in-memory store and exercises auth (one account system with
-// roles), CRUD, cooldowns, permissions, payments, tracking and realtime
-// WebSocket delivery. Exits non-zero on failure.
+// roles), CRUD, cooldowns, permissions, tracking and realtime WebSocket
+// delivery. Exits non-zero on failure.
 import { spawn } from "node:child_process";
 import { WebSocket } from "ws";
 
@@ -213,20 +213,6 @@ try {
     const gone = await fetch(`${BASE}${att.url}`);
     ok("stored file deleted with the message", gone.status === 404);
   }
-
-  r = await api("/payments", {
-    method: "POST",
-    auth: false,
-    body: { name: "Tony Stark", email: "t@stark.com", cardNumber: "4242424242424242", expiry: "12/29", cvv: "123", plan: "premium" },
-  });
-  ok("payment succeeds (no joke copy)", r.status === 201 && r.json.status === "success" && !r.json.joke && r.json.plan === "Premium");
-  ok("amount from server whitelist", r.json.amount === 999, String(r.json.amount));
-  r = await api("/admin/payments");
-  ok(
-    "admin sees payments",
-    r.status === 200 && r.json.length === 1 && r.json[0].card_last4 === "4242" && r.json[0].plan === "Premium"
-  );
-  ok("card stored hashed", !r.json[0].card_hash.includes("4242424242424242"));
 
   r = await api("/me/visit", { method: "POST", guest, auth: false, body: { path: "/" } });
   ok("visit logged", r.status === 200);

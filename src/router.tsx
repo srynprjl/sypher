@@ -4,7 +4,6 @@
 //   /            chat home (sidebar + last server)
 //   /s/:id       invite link — opens that server (join info screen if new)
 //   /c/:slug     custom invite link — same flow via the server's slug
-//   /pay         membership checkout
 //   /admin       admin console (role-gated server-side)
 //   /docs        developer documentation site
 //   /settings    theme + font preferences
@@ -18,7 +17,6 @@
 import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import AppShell from "./components/AppShell";
 import ChatPage from "./pages/ChatPage";
-import PayPage from "./pages/PayPage";
 import AdminPage from "./pages/AdminPage";
 import DocsPage from "./pages/DocsPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -29,7 +27,6 @@ const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", com
 const inviteRoute = createRoute({ getParentRoute: () => rootRoute, path: "/s/$id", component: ChatPage });
 // Custom invite links — /c/<slug> (e.g. /c/alice-hideout).
 const customInviteRoute = createRoute({ getParentRoute: () => rootRoute, path: "/c/$slug", component: ChatPage });
-const payRoute = createRoute({ getParentRoute: () => rootRoute, path: "/pay", component: PayPage });
 const adminRoute = createRoute({ getParentRoute: () => rootRoute, path: "/admin", component: AdminPage });
 const docsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/docs", component: DocsPage });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/settings", component: SettingsPage });
@@ -39,7 +36,6 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   inviteRoute,
   customInviteRoute,
-  payRoute,
   adminRoute,
   docsRoute,
   settingsRoute,

@@ -3,7 +3,6 @@
 import { Router } from "express";
 import * as dbServers from "../db/servers.mjs";
 import * as dbChannels from "../db/channels.mjs";
-import * as dbPayments from "../db/payments.mjs";
 import * as dbVisits from "../db/visits.mjs";
 import * as dbStats from "../db/stats.mjs";
 import { clamp, requireAdmin, sanitizeServerId } from "./helpers.mjs";
@@ -99,10 +98,6 @@ export function adminRoutes(hub) {
   });
 
   // ── Admin: moderation & logs ──
-  router.get("/admin/payments", requireAdmin, async (req, res) => {
-    res.json(await dbPayments.listPayments(150));
-  });
-
   router.get("/admin/visits", requireAdmin, async (req, res) => {
     res.json(await dbVisits.listVisits(300));
   });

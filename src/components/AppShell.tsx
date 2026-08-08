@@ -1,14 +1,13 @@
 // App shell — the root layout rendered by the TanStack Router root route.
-// Owns the provider tree (Tooltip + App context), the error boundary, the
+// Owns the provider tree (Tooltip + App context), the error boundary and the
 // keyboard-inset behavior for mobile (composer stays above the on-screen
-// keyboard), and the bottom promo bar. Pages render via <Outlet />.
+// keyboard). Pages render via <Outlet />.
 import { useEffect, useState } from "react";
-import { Outlet, useRouterState } from "@tanstack/react-router";
+import { Outlet } from "@tanstack/react-router";
 import { AppProvider } from "../lib/store";
 import { chatSocket } from "../lib/socket";
 import { TooltipProvider } from "./ui/tooltip";
 import ErrorBoundary from "./ErrorBoundary";
-import PaymentAd from "./PaymentAd";
 
 // Keep the realtime socket alive for the whole session (module scope, guarded
 // against re-entry).
@@ -42,30 +41,8 @@ function useKeyboardInset(): number {
   return inset;
 }
 
-// True while any input/textarea has focus — used to tuck the promo bar away
-// while someone is typing on a small screen.
-function useFieldFocused(): boolean {
-  const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    const onFocusIn = (e: FocusEvent) => {
-      const t = e.target as HTMLElement | null;
-      setFocused(Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)));
-    };
-    const onFocusOut = () => setFocused(false);
-    document.addEventListener("focusin", onFocusIn);
-    document.addEventListener("focusout", onFocusOut);
-    return () => {
-      document.removeEventListener("focusin", onFocusIn);
-      document.removeEventListener("focusout", onFocusOut);
-    };
-  }, []);
-  return focused;
-}
-
 export default function AppShell() {
   const kbInset = useKeyboardInset();
-  const fieldFocused = useFieldFocused();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   // Lift the inset into a CSS var so fixed overlays (dialogs) pad up too.
   useEffect(() => {
@@ -77,12 +54,9 @@ export default function AppShell() {
       <AppProvider>
         <ErrorBoundary>
           <div className="flex h-full flex-col" style={{ paddingBottom: kbInset }}>
-            {/* pb-12 only while the promo bar is actually shown — while typing
-                (keyboard up) the bar hides, so the freed 48px goes to messages. */}
-            <main className={`relative min-h-0 flex-1 ${!fieldFocused && kbInset === 0 ? "pb-12" : ""}`}>
+            <main className="relative min-h-0 flex-1">
               <Outlet />
             </main>
-            {pathname !== "/pay" && !fieldFocused && kbInset === 0 && <PaymentAd />}
           </div>
         </ErrorBoundary>
       </AppProvider>

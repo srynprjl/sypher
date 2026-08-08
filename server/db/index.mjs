@@ -32,7 +32,6 @@ export const newId = () => crypto.randomUUID();
 export const sequence = {
   channels: 0,
   messages: 0,
-  payments: 0,
   visits: 0,
   users: 0,
   user_servers: 0,
@@ -43,7 +42,6 @@ export const memory = {
   servers: [],
   channels: [],
   messages: [],
-  payments: [],
   visits: [],
   users: [],
   user_servers: [],
@@ -78,7 +76,6 @@ function loadMemory() {
     memory.servers = Array.isArray(saved.servers) ? saved.servers : [];
     memory.channels = Array.isArray(saved.channels) ? saved.channels : [];
     memory.messages = Array.isArray(saved.messages) ? saved.messages : [];
-    memory.payments = Array.isArray(saved.payments) ? saved.payments : [];
     memory.visits = Array.isArray(saved.visits) ? saved.visits : [];
     memory.users = Array.isArray(saved.users) ? saved.users : [];
     memory.user_servers = Array.isArray(saved.user_servers) ? saved.user_servers : [];
@@ -108,7 +105,6 @@ function loadMemory() {
     }
     sequence.channels = saved.seq?.channels ?? memory.channels.reduce((m, s) => Math.max(m, s.id), 0);
     sequence.messages = saved.seq?.messages ?? memory.messages.reduce((m, s) => Math.max(m, s.id), 0);
-    sequence.payments = saved.seq?.payments ?? memory.payments.reduce((m, s) => Math.max(m, s.id), 0);
     sequence.visits = saved.seq?.visits ?? memory.visits.reduce((m, s) => Math.max(m, s.id), 0);
     sequence.users = saved.seq?.users ?? memory.users.reduce((m, s) => Math.max(m, s.id), 0);
     sequence.user_servers = saved.seq?.user_servers ?? memory.user_servers.reduce((m, s) => Math.max(m, s.id), 0);
@@ -175,9 +171,6 @@ async function migrateExistingDb() {
   }
   if (!(await hasColumn("users", "role"))) {
     await pool.query("ALTER TABLE users ADD COLUMN role ENUM('user','admin') NOT NULL DEFAULT 'user' AFTER password_hash");
-  }
-  if (!(await hasColumn("payments", "plan"))) {
-    await pool.query("ALTER TABLE payments ADD COLUMN plan VARCHAR(20) NOT NULL DEFAULT 'boost' AFTER cvv_hash");
   }
   // Media attachments: JSON blob (image/audio/file) attached to a message.
   if (!(await hasColumn("messages", "attachment"))) {
