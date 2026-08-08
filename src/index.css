@@ -5,6 +5,9 @@
 /* ── shadcn/ui design tokens (dark-only app) ─────────────────────── */
 :root {
   color-scheme: dark;
+  /* how much the on-screen keyboard covers the layout viewport (px) — set by
+     App's visualViewport listener so fixed/full-height UI rises above it */
+  --kb-inset: 0px;
   --background: 262 21% 8%;
   --foreground: 330 25% 94%;
   --card: 260 16% 13%;

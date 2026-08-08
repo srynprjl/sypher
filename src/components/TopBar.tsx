@@ -2,7 +2,7 @@
 // presence and the account menu (shadcn DropdownMenu). Replaces the old
 // vertical icon rail: navigation now lives up top, not in a Discord-style rail.
 import { Link } from "react-router-dom";
-import { ChevronRight, Compass, LogOut, Menu, Plus, ShieldCheck, UserRound } from "lucide-react";
+import { ChevronRight, Compass, LogIn, LogOut, Menu, Plus, ShieldCheck, UserRound } from "lucide-react";
 import { useApp } from "../lib/store";
 import { initials } from "../lib/format";
 import { Avatar, AvatarFallback } from "./ui/avatar";
@@ -94,6 +94,13 @@ export default function TopBar({
           <Compass className="h-5 w-5" />
         </Button>
 
+        {/* direct login — one tap, no menu (guests) */}
+        {!isLoggedIn && (
+          <Button onClick={() => onOpenAuth?.("login")} size="sm">
+            <LogIn className="h-4 w-4" /> Log in
+          </Button>
+        )}
+
         {/* account menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -128,24 +135,25 @@ export default function TopBar({
               <DropdownMenuLabel>You're a guest</DropdownMenuLabel>
             )}
 
-            <DropdownMenuItem onClick={onBrowsePublic}>
+            {/* onSelect (not onClick) — Radix fires it reliably on touch devices */}
+            <DropdownMenuItem onSelect={onBrowsePublic}>
               <Compass className="text-accent" /> Browse public servers
             </DropdownMenuItem>
 
             {!isLoggedIn && (
-              <DropdownMenuItem onClick={() => onOpenAuth?.("register")}>
+              <DropdownMenuItem onSelect={() => onOpenAuth?.("register")}>
                 <UserRound className="text-accent" /> Log in / Sign up
               </DropdownMenuItem>
             )}
 
             {isLoggedIn && (
-              <DropdownMenuItem onClick={onLogout} className="text-danger focus:text-danger">
+              <DropdownMenuItem onSelect={onLogout} className="text-danger focus:text-danger">
                 <LogOut /> Log out
               </DropdownMenuItem>
             )}
 
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={onCreateServer}>
+            <DropdownMenuItem onSelect={onCreateServer}>
               <Plus className="text-faint" /> Create a server
             </DropdownMenuItem>
           </DropdownMenuContent>
