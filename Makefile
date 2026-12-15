@@ -12,7 +12,7 @@
 #   make docker-up    (build + start MySQL + app)
 #   make docker-down
 
-.PHONY: install dev dev-web dev-api tunnel build start typecheck smoke check persist \
+.PHONY: install dev dev-web dev-api tunnel share build start typecheck smoke check persist \
         flutter-setup flutter-get flutter-analyze flutter-test flutter-run \
         flutter-build-linux flutter-build-android flutter-build-windows \
         check-flutter test-env \
@@ -34,6 +34,9 @@ dev-api: ## Backend only (Express + WS on :3001)
 
 tunnel: ## Share the local UI on a public Cloudflare URL (needs dev/start running)
 	bun run tunnel
+
+share: ## Start the app and open a public Cloudflare tunnel in one command
+	bun run share
 
 build: ## Production build (Start client+server -> dist/)
 	bun run build

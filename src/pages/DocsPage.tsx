@@ -88,10 +88,11 @@ ADMIN_PASSWORD=change-me
 npm run build      # production build (client + SSR server) into dist/
 npm start          # SSR server on $PORT (default 3000), API/WS spawned on PORT+1`}</pre>
         <h3>Share the local UI (Cloudflare Tunnel)</h3>
-        <pre>{`# terminal 1: start the app
-npm run dev
-# terminal 2: public HTTPS URL (prints https://<random>.trycloudflare.com)
-npm run tunnel`}</pre>
+        <pre>{`# one command: start the app and open a public HTTPS URL
+bun run share    # prints https://<random>.trycloudflare.com; Ctrl+C stops both
+# or run them separately
+bun run dev      # terminal 1: start the app
+bun run tunnel   # terminal 2: public HTTPS URL`}</pre>
         <p>
           No Cloudflare account is needed for a quick tunnel. If <code>cloudflared</code> is missing, the script downloads it
           once to <code>.bin/</code> (gitignored). The tunnel forwards the page, <code>/api</code> and <code>/ws</code>. For a
@@ -213,13 +214,14 @@ curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
   },
   {
     id: "voice",
-    title: "Voice chat",
+    title: "Voice & video chat",
     body: (
       <>
         <p>
           Anonymous voice rooms are a <strong>WebRTC mesh</strong> signaled through the existing WebSocket: the server
           tracks who's in a channel's room (<code>voice:join/leave/presence</code>) and relays SDP/ICE offers
-          (<code>voice:signal</code>) between peers — no media ever touches the server.
+          (<code>voice:signal</code>) between peers — no media ever touches the server. Click the camera button in the
+          room panel to share video; the mesh renegotiates the peer connections and shows video tiles to everyone.
         </p>
         <ul>
           <li>Client: <code>src/lib/voice.ts</code> (VoiceManager) + <code>src/components/VoicePanel.tsx</code>.</li>

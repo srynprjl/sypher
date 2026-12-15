@@ -23,8 +23,11 @@ import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import http from "node:http";
+import dotenv from "dotenv";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+dotenv.config({ path: join(ROOT, ".env") });
+dotenv.config({ path: join(ROOT, ".env.local"), override: true });
 const PORT = Number(process.env.TUNNEL_PORT || process.env.PORT) || 3000;
 const TOKEN = (process.env.CLOUDFLARE_TUNNEL_TOKEN || "").trim();
 const BIN_NAME = process.platform === "win32" ? "cloudflared.exe" : "cloudflared";

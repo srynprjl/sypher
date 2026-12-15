@@ -20,7 +20,7 @@ Sypher is a realtime anonymous chat application with text, images, files, voice 
 - Emoji picker and GIF search (Giphy key optional)
 - Image and file attachments, client-side compressed before upload
 - Voice notes up to 60 seconds, played inline
-- Anonymous voice rooms: WebRTC mesh signaled over the WebSocket, media never touches the server
+- Anonymous voice & video rooms: WebRTC mesh signaled over the WebSocket, media never touches the server
 - Direct messages between logged-in users, encrypted at rest, delivered in realtime
 - Sender badges (`OWNER`, `ADMIN`, `USER`, `ANON`, `GUEST`) with optional custom badges
 - Six themes including AMOLED, plus Google Fonts choices, persisted per device
@@ -55,10 +55,19 @@ bun run build        # production bundle into dist/
 bun run start        # production: SSR server + proxied Express API (one process)
 bun run typecheck    # strict TypeScript check
 bun run smoke        # integration test suite (90 checks, isolated in-memory server)
+bun run share        # start the app AND open a public Cloudflare tunnel
 bun run tunnel       # share the local UI on a public Cloudflare URL
 ```
 
 ### Share the local UI (Cloudflare Tunnel)
+
+One command (starts the app, waits until it is up, then opens the tunnel):
+
+```bash
+bun run share        # prints https://<random>.trycloudflare.com; Ctrl+C stops both
+```
+
+Or use two terminals:
 
 ```bash
 bun run dev          # terminal 1: app on http://localhost:3000
