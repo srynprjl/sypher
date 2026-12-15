@@ -655,7 +655,7 @@ export default function ChatPage() {
               <span className="ml-auto flex items-center gap-1.5 text-sm text-dim">
                 <button
                   onClick={() => setVoiceOpen((v) => !v)}
-                  title={voiceOpen ? "Close voice room" : "Open anonymous voice room"}
+                  title={voiceOpen ? "Close voice & video room" : "Open anonymous voice & video room"}
                   className={`grid h-8 w-8 place-items-center rounded-xl transition-colors ${
                     voiceOpen ? "bg-accent/15 text-accent" : "text-dim hover:bg-panel2 hover:text-ink"
                   }`}

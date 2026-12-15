@@ -164,6 +164,7 @@ export function createHub(server) {
       sessionId,
       isAdmin,
       channel: isAdmin ? "*" : null,
+      voiceChannel: null, // channel id of the voice room we joined (null = not in voice)
       name: "Anon",
       alive: true,
     };
@@ -225,8 +226,10 @@ export function createHub(server) {
         // You must be subscribed to that channel (or be an admin) to talk in it.
         if (!state.isAdmin && state.channel !== ch) return;
         if (typeof data.name === "string" && data.name) state.name = data.name.slice(0, 32);
+        if (state.voiceChannel && state.voiceChannel !== ch) removeFromVoice(state.voiceChannel, sessionId);
         if (!voice.has(ch)) voice.set(ch, new Map());
         voice.get(ch).set(sessionId, state.name);
+        state.voiceChannel = ch;
         send(ws, { type: "voice:members", channelId: ch, members: voiceMembers(ch) });
         broadcastVoicePresence(ch);
         broadcastToChannel(ch, { type: "voice:peer-joined", channelId: ch, id: sessionId, name: state.name });
@@ -234,14 +237,23 @@ export function createHub(server) {
 
       if (data.type === "voice:leave" && sessionId) {
         const ch = String(data.channelId || "");
-        if (ch) removeFromVoice(ch, sessionId);
+        if (ch) {
+          removeFromVoice(ch, sessionId);
+          if (state.voiceChannel === ch) state.voiceChannel = null;
+        }
       }
 
       // WebRTC signaling relay: {to: sessionId, data: {type, sdp|candidate}}
+      // Relay with the room id (state.channel is "*" for admins, which clients
+      // would drop) and only between two members of the same voice room.
       if (data.type === "voice:signal" && sessionId) {
         const target = String(data.to || "");
         if (!target || target === sessionId) return;
-        relaySignal(target, { type: "voice:signal", channelId: state.channel, from: sessionId, data: data.data });
+        const ch = state.voiceChannel;
+        if (!ch) return;
+        const room = voice.get(ch);
+        if (!room || !room.has(sessionId) || !room.has(target)) return;
+        relaySignal(target, { type: "voice:signal", channelId: ch, from: sessionId, data: data.data });
       }
 
       if (data.type === "ping") state.alive = true;
@@ -260,7 +272,8 @@ export function createHub(server) {
         broadcastPresence(ch);
       }
       if (sessionId) {
-        for (const roomChannel of voice.keys()) removeFromVoice(roomChannel, sessionId);
+        for (const roomChannel of [...voice.keys()]) removeFromVoice(roomChannel, sessionId);
+        state.voiceChannel = null;
       }
     });
 
