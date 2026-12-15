@@ -1,6 +1,16 @@
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
+import dotenv from "dotenv";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Load the repo-root .env / .env.local so PORT, BACKEND_PORT and VITE_* are
+// read from the same files the backend uses, no matter where Vite is started.
+// Existing process env wins; .env.local overrides .env.
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.join(ROOT, ".env") });
+dotenv.config({ path: path.join(ROOT, ".env.local"), override: true });
 
 // Sypher on TanStack Start (migration branch).
 //
@@ -25,6 +35,9 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     port,
+    // Allow tunnel hostnames (Cloudflare quick tunnels use *.trycloudflare.com,
+    // named tunnels use your own domain). Vite 7 rejects unknown Host headers.
+    allowedHosts: true,
     proxy: {
       "/api": {
         target: `http://127.0.0.1:${backendPort}`,

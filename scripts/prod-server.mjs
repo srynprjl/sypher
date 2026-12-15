@@ -17,10 +17,16 @@ import { spawn } from "node:child_process";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
 import startServer from "../dist/server/server.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
+
+// Same env loading as the backend: repo-root .env, then .env.local (wins).
+dotenv.config({ path: join(ROOT, ".env") });
+dotenv.config({ path: join(ROOT, ".env.local"), override: true });
+
 const PORT = Number(process.env.PORT) || 3000;
 const CLIENT_DIR = join(ROOT, "dist", "client");
 const BACKEND_PORT = PORT + 1;

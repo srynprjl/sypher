@@ -7,29 +7,18 @@
 # Web app (TanStack Start + Express):
 #   make dev                # full dev stack (frontend SSR on :3000, API on :3001)
 #   make build && make start
-#
-# Flutter client (flutter/):
-#   make flutter-run                # desktop app against a local backend
-#   make flutter-test               # unit/widget tests (offline-safe)
-#   make test-env                   # backend + flutter tests in one go
-#   make flutter-build-android|linux|windows
-#
+
 # Docker self-hosting:
 #   make docker-up    (build + start MySQL + app)
 #   make docker-down
 
-.PHONY: install dev dev-web dev-api build start typecheck smoke check persist \
+.PHONY: install dev dev-web dev-api tunnel build start typecheck smoke check persist \
         flutter-setup flutter-get flutter-analyze flutter-test flutter-run \
         flutter-build-linux flutter-build-android flutter-build-windows \
         check-flutter test-env \
         docker-up docker-down docker-logs clean
 
-# Backend the Flutter app talks to. Override per command:
-#   make flutter-run API_BASE=http://10.0.2.2:3001   # Android emulator
-# (Android emulators reach the host via 10.0.2.2, not localhost.)
 API_BASE ?= http://localhost:3001
-FLUTTER ?= flutter
-FLUTTER_DIR = flutter
 
 install: ## Install dependencies (bun)
 	bun install
@@ -42,6 +31,9 @@ dev-web: ## Frontend only (Start SSR on :3000)
 
 dev-api: ## Backend only (Express + WS on :3001)
 	bun run dev:api
+
+tunnel: ## Share the local UI on a public Cloudflare URL (needs dev/start running)
+	bun run tunnel
 
 build: ## Production build (Start client+server -> dist/)
 	bun run build
@@ -59,35 +51,6 @@ check: typecheck smoke ## Run all web checks
 
 persist: ## Verify demo-mode persistence across restarts
 	node scripts/check-persist.mjs
-
-# ── Flutter client ─────────────────────────────────────────────────────
-
-flutter-setup: ## Scaffold missing platform folders (android/linux/windows) + fetch deps
-	cd $(FLUTTER_DIR) && $(FLUTTER) create . --project-name sypher_flutter --org com.sypher --platforms=android,linux,windows
-	cd $(FLUTTER_DIR) && $(FLUTTER) pub get
-
-flutter-get: ## Fetch Dart dependencies
-	cd $(FLUTTER_DIR) && $(FLUTTER) pub get
-
-flutter-analyze: ## Static analysis (Dart)
-	cd $(FLUTTER_DIR) && $(FLUTTER) analyze
-
-flutter-test: ## Unit + widget tests (live-API test skips when no backend)
-	cd $(FLUTTER_DIR) && $(FLUTTER) test
-
-check-flutter: flutter-analyze flutter-test ## Run all Flutter checks
-
-flutter-run: ## Run the desktop app (Linux) against a backend
-	cd $(FLUTTER_DIR) && $(FLUTTER) run -d linux --dart-define=API_BASE=$(API_BASE)
-
-flutter-build-linux: ## Release bundle for Linux desktop
-	cd $(FLUTTER_DIR) && $(FLUTTER) build linux --dart-define=API_BASE=$(API_BASE)
-
-flutter-build-android: ## Release APK (requires the Android SDK)
-	cd $(FLUTTER_DIR) && $(FLUTTER) build apk --release --dart-define=API_BASE=$(API_BASE)
-
-flutter-build-windows: ## Release bundle for Windows (run on Windows)
-	cd $(FLUTTER_DIR) && $(FLUTTER) build windows --dart-define=API_BASE=$(API_BASE)
 
 # ── test environment ───────────────────────────────────────────────────
 

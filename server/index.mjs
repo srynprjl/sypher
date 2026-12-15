@@ -4,11 +4,6 @@
 //   NODE_ENV=production    -> PORT (cPanel / host injects it) or 3001
 //   otherwise (dev)        -> PORT + 1 (Vite takes PORT and proxies /api + /ws here)
 import dotenv from "dotenv";
-// Load .env, then .env.local with .env.local winning — matching Vite's
-// convention and the file Freebuff's env tooling writes. Whichever file holds
-// DATABASE_URL (or the other backend vars), the server sees it.
-dotenv.config();
-dotenv.config({ path: ".env.local", override: true });
 import http from "node:http";
 import path from "node:path";
 import fs from "node:fs";
@@ -23,6 +18,14 @@ import { createRoutes } from "./routes/index.mjs";
 import { createHub } from "./ws.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(__dirname, "..");
+
+// Load .env, then .env.local with .env.local winning — matching Vite's
+// convention and the file Freebuff's env tooling writes. Paths are relative
+// to the repo root, so the server sees the files from any working directory
+// (cPanel/Passenger, systemd, scripts, ...). Existing process env still wins.
+dotenv.config({ path: path.join(ROOT, ".env") });
+dotenv.config({ path: path.join(ROOT, ".env.local"), override: true });
 
 await initDb();
 

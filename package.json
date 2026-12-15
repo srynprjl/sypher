@@ -11,6 +11,7 @@
     "dev": "concurrently -k -s first \"PORT=3000 vite --host 0.0.0.0\" \"BACKEND_PORT=3001 node server/index.mjs\"",
     "dev:web": "PORT=3000 vite --host 0.0.0.0",
     "dev:api": "BACKEND_PORT=3001 node server/index.mjs",
+    "tunnel": "node scripts/tunnel.mjs",
     "build": "vite build && node scripts/flatten-client.mjs",
     "start": "NODE_ENV=production node scripts/prod-server.mjs",
     "typecheck": "tsc -b --noEmit",

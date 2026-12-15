@@ -87,6 +87,16 @@ ADMIN_PASSWORD=change-me
         <pre>{`npm run dev        # Start SSR on :3000, API+WS on :3001 (proxy handles /api + /ws)
 npm run build      # production build (client + SSR server) into dist/
 npm start          # SSR server on $PORT (default 3000), API/WS spawned on PORT+1`}</pre>
+        <h3>Share the local UI (Cloudflare Tunnel)</h3>
+        <pre>{`# terminal 1: start the app
+npm run dev
+# terminal 2: public HTTPS URL (prints https://<random>.trycloudflare.com)
+npm run tunnel`}</pre>
+        <p>
+          No Cloudflare account is needed for a quick tunnel. If <code>cloudflared</code> is missing, the script downloads it
+          once to <code>.bin/</code> (gitignored). The tunnel forwards the page, <code>/api</code> and <code>/ws</code>. For a
+          stable hostname, set <code>CLOUDFLARE_TUNNEL_TOKEN</code> (Cloudflare Zero Trust → Networks → Tunnels).
+        </p>
         <h3>4. Verify</h3>
         <pre>{`npm run smoke      # integration smoke tests (boots an isolated server on :3999)
 curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
@@ -121,6 +131,8 @@ curl http://localhost:3001/api/health   # (dev: backend lives on PORT+1)`}</pre>
             <tr><td><code>VITE_WS_URL</code></td><td>Frontend: WebSocket URL when hosted apart.</td></tr>
             <tr><td><code>VITE_GIPHY_API_KEY</code></td><td>Frontend: enables GIF search in the composer.</td></tr>
             <tr><td><code>VITE_STUN_URL / VITE_TURN_URL…</code></td><td>Voice chat ICE servers (defaults to Google STUN).</td></tr>
+            <tr><td><code>TUNNEL_PORT</code></td><td>Local port exposed by <code>bun run tunnel</code> (default <code>PORT</code> or 3000).</td></tr>
+            <tr><td><code>CLOUDFLARE_TUNNEL_TOKEN</code></td><td>Run a named Cloudflare tunnel (stable hostname) instead of a quick tunnel.</td></tr>
           </tbody>
         </table>
       </>

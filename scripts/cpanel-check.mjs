@@ -21,12 +21,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Load env exactly like server/index.mjs does.
-dotenv.config();
-dotenv.config({ path: ".env.local", override: true });
-
-const ROOT = process.cwd();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = process.cwd();
+
+// Load env exactly like server/index.mjs does (repo-root .env, then .env.local).
+dotenv.config({ path: path.join(__dirname, "..", ".env") });
+dotenv.config({ path: path.join(__dirname, "..", ".env.local"), override: true });
 
 let fails = 0;
 const check = (name, cond, extra = "") => {

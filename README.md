@@ -55,7 +55,21 @@ bun run build        # production bundle into dist/
 bun run start        # production: SSR server + proxied Express API (one process)
 bun run typecheck    # strict TypeScript check
 bun run smoke        # integration test suite (90 checks, isolated in-memory server)
+bun run tunnel       # share the local UI on a public Cloudflare URL
 ```
+
+### Share the local UI (Cloudflare Tunnel)
+
+```bash
+bun run dev          # terminal 1: app on http://localhost:3000
+bun run tunnel       # terminal 2: prints https://<random>.trycloudflare.com
+```
+
+Open the printed URL and share it. No Cloudflare account is needed for a quick tunnel. If `cloudflared` is not installed, the script downloads it once to `.bin/` (gitignored). The tunnel forwards the whole app (SSR page, `/api` and `/ws`), so realtime chat and voice work through it.
+
+- `TUNNEL_PORT=3000` — local port to expose (default `PORT` or 3000; works for `bun run start` too).
+- `CLOUDFLARE_TUNNEL_TOKEN=...` — run a named tunnel with a stable hostname from the Cloudflare Zero Trust dashboard (Networks → Tunnels).
+- `CLOUDFLARED_BIN=/path/to/cloudflared` — use an existing binary.
 
 A `Makefile` mirrors these (`make dev`, `make check`, `make test-env`, ...). A Nix dev shell is available via `nix develop` (`flake.nix`).
 
@@ -78,6 +92,8 @@ Copy `env.example` to `.env`. Key variables:
 | `CORS_ORIGIN`         | separate | Frontend origins when hosting frontend and backend apart.      |
 | `VITE_API_URL` / `VITE_WS_URL` | separate | API/WS base URLs when hosted apart (build-time). |
 | `VITE_GIPHY_API_KEY`  | optional | Enables GIF search.                                            |
+| `TUNNEL_PORT`         | optional | Local port exposed by `bun run tunnel` (default 3000).         |
+| `CLOUDFLARE_TUNNEL_TOKEN` | optional | Run a named Cloudflare tunnel instead of a quick tunnel.    |
 
 Frontend-only `VITE_*` variables are inlined into the browser bundle at build time and must never hold secrets.
 
