@@ -3,7 +3,6 @@
 Sypher is a realtime anonymous chat application with text, images, files, voice notes and live voice rooms. Anyone can join a room instantly without an account, or create a free account to keep their servers synced across devices. All message content is encrypted at rest.
 
 - **Frontend:** React 19 + TypeScript + TanStack Start (SSR + file-based routes), TanStack Query, Tailwind CSS
-- **Mobile/desktop client:** Flutter (Android / Linux / Windows) in `flutter/`, same backend
 - **Backend:** Node.js + Express + WebSocket hub (plain ESM, no build step; proxied by the SSR server in production, ported into Start/Nitro over time)
 - **Database:** MySQL (auto-migrated on boot) with an in-memory fallback for demo mode
 - **Storage:** local `./uploads` directory, or any path via `UPLOAD_DIR` (e.g. a cPanel webdisk)
@@ -110,8 +109,6 @@ Frontend-only `VITE_*` variables are inlined into the browser bundle at build ti
 
 ## Self-hosting
 
-### Option A: Docker Compose (recommended)
-
 The repository includes `docker-compose.yml` and a `Dockerfile` for a one-command self-hosted stack with MySQL.
 
 ```bash
@@ -121,19 +118,6 @@ docker compose up -d --build
 ```
 
 The app is served on `http://localhost:3000` (override with `APP_PORT`). MySQL data and uploads live in named volumes and survive rebuilds. `make docker-up` / `make docker-down` are shortcuts. Set `MYSQL_ROOT_PASSWORD` to a strong value for any public-facing deployment (the default is only for local testing).
-
-### Option B: cPanel
-
-1. Upload or clone the repository (e.g. `~/repositories/sypher`), run `bun install && bun run build`.
-2. Create a Node.js application: app root `~/repositories/sypher`, startup file `scripts/prod-server.mjs`, Node 20.19+.
-3. Set environment variables in the Node app UI: `PORT`, `MYSQL_*`, `JWT_SECRET`, `ADMIN_USERNAME/PASSWORD`, `UPLOAD_DIR`.
-4. Create a MySQL database and user in cPanel and grant privileges. Tables are created automatically on first boot.
-5. Restart the app. It serves the SSR frontend, static assets and the API (and spawns the Express backend on `PORT+1`) from one process.
-6. Sanity check: `node scripts/cpanel-check.mjs` prints PASS/FAIL for the environment.
-
-### Option C: Node host (VPS, Railway, Render)
-
-The app is SSR-first: the built `dist/` is not a static site (the client hydrates from the server-rendered HTML), so it needs a Node runtime host. Deploy the repo, run `bun install && bun run build && bun run start`, and set `PORT`, `MYSQL_*`, `JWT_SECRET`, `UPLOAD_DIR`. To host the frontend and backend apart, keep `bun run start` on the backend box and point a separately built `dist/` at it with `VITE_API_URL` / `VITE_WS_URL` + `CORS_ORIGIN` (both HTTPS so cross-site cookies work).
 
 ---
 
@@ -160,27 +144,10 @@ src/               React 19 frontend (TanStack Start)
   components/      TopBar, ChannelSidebar, MessageInput/Item, VoicePanel, modals/, ui/
 scripts/           prod-server.mjs (prod SSR+proxy), flatten-client.mjs (post-build),
                    smoke.mjs (integration tests), cpanel-check.mjs, check-persist.mjs
-flutter/           Flutter client (Android/Linux/Windows) for the same backend
 ```
 
 Every module has a header comment explaining its role. The in-app docs at `/docs` cover the API reference, environment variables, theming, and how to extend the app.
 
-## Flutter client
-
-`flutter/` is a Material 3 client for the same backend (login, server sidebar, realtime chat over `/ws`), targeting Android, Linux and Windows. All tasks are Makefile targets:
-
-```bash
-make flutter-run                 # desktop app (Linux) against :3001
-make flutter-test                # unit/widget tests (offline-safe)
-make test-env                    # backend + flutter tests in one go
-make flutter-build-android       # APK (needs the Android SDK)
-make flutter-build-linux         # Linux release bundle
-make flutter-build-windows       # Windows release bundle (build on Windows)
-```
-
-`API_BASE` is compile-time (`--dart-define`), default `http://localhost:3001` — pass it per target, e.g. `make flutter-build-android API_BASE=https://api.yourdomain.com`. See `flutter/README.md` for details.
-
----
 
 ## Data, privacy and security notes
 
